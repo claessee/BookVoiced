@@ -1,0 +1,81 @@
+# Build products, installers, downloaded runtimes and generated dependency notices.
+/build/
+/dist/
+/DerivedData/
+/.build/
+/.swiftpm/
+/Distribution/Notices/
+
+# The Python converter belongs to another project. Never vendor its source here.
+epub-to-m4b/
+epub_to_m4b/
+/Converter/
+/BookVoiced/Resources/Converter/
+/models/
+*.onnx
+voices*.bin
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Personal inputs and generated media do not belong in source control.
+*.epub
+*.m4b
+*.m4a
+*.mp3
+*.wav
+*.flac
+*.aiff
+*.mp4
+*.mov
+*.dmg
+*.app/
+
+# Verification outputs and snapshots stay local. Retain only reviewed reports
+# and the source harnesses needed to reproduce sandbox verification.
+/Verification/*
+!/Verification/REPORT.md
+!/Verification/Portable/
+/Verification/Portable/*
+!/Verification/Portable/REPORT.md
+!/Verification/Sandbox/
+/Verification/Sandbox/*
+!/Verification/Sandbox/REPORT.md
+!/Verification/Sandbox/SandboxHarness.swift
+!/Verification/TextAndFolders/
+/Verification/TextAndFolders/*
+!/Verification/TextAndFolders/REPORT.md
+!/Verification/Artwork/
+/Verification/Artwork/*
+!/Verification/Artwork/REPORT.md
+!/Verification/Artwork/ArtworkSandboxHarness.swift
+!/Verification/Artwork/run-sandbox-check.sh
+
+# User-specific Xcode/editor state and macOS metadata.
+xcuserdata/
+*.xcuserstate
+*.xcresult/
+*.xcactivitylog
+.DS_Store
+._*
+.idea/
+*.ses
+*.log
+*.tmp
+*.bak
+
+# Local configuration, credentials and signing material.
+.env
+.env.*
+!.env.example
+.aws/
+.codex/
+.agents/
+*.p8
+*.p12
+*.pfx
+*.pem
+*.key
+*.mobileprovision
+*.provisionprofile

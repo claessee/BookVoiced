@@ -1,0 +1,257 @@
+import AppKit
+import Darwin
+import XCTest
+@testable import BookVoiced
+
+final class TextAndFolderTests: XCTestCase {
+    private func temporaryRoot() throws -> URL {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("BookVoiced-text-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        return root
+    }
+
+    func testScannerWaitsForStableFilesAndIgnoresOtherInputs() throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let text = root.appendingPathComponent("Article.TXT")
+        try Data("First paragraph.".utf8).write(to: text)
+        try Data("ignored".utf8).write(to: root.appendingPathComponent(".hidden.txt"))
+        try Data("ignored".utf8).write(to: root.appendingPathComponent("report.pdf"))
+        try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("link.txt"), withDestinationURL: text)
+        let now = Date()
+        let first = try TextFolderScanner.scan(root, previous: [:], now: now)
+        XCTAssertTrue(first.files.isEmpty)
+        XCTAssertEqual(first.observations.count, 1)
+        try Data("First paragraph. This is still being saved.".utf8).write(to: text)
+        let changed = try TextFolderScanner.scan(root, previous: first.observations, now: now.addingTimeInterval(4))
+        XCTAssertTrue(changed.files.isEmpty, "A changing file must settle again")
+        let ready = try TextFolderScanner.scan(root, previous: changed.observations, now: now.addingTimeInterval(8))
+        XCTAssertEqual(ready.files.map(\.name), ["Article.TXT"])
+        XCTAssertEqual(String(decoding: try XCTUnwrap(ready.files.first).data, as: UTF8.self), "First paragraph. This is still being saved.")
+        let repeated = try TextFolderScanner.scan(root, previous: ready.observations, now: now.addingTimeInterval(20))
+        XCTAssertTrue(repeated.files.isEmpty)
+    }
+
+    @MainActor
+    func testQueuePersistsDeduplicatesAndSnapshotsChangedVersions() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let inbox = root.appendingPathComponent("Inbox"), output = root.appendingPathComponent("Audio")
+        try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let manual = BookVoicedModel(autoConnect: false, savePreferences: false)
+        let monitor = WatchFolderService(manual: manual, dataRoot: root, connectWorker: false)
+        try monitor.setFolder(inbox, input: true)
+        try monitor.setFolder(output, input: false)
+        monitor.setEnabled(true)
+        let input = inbox.appendingPathComponent("Article.txt")
+        try Data("Original text.".utf8).write(to: input)
+        let now = Date()
+        await monitor.scanOnce(now: now)
+        await monitor.scanOnce(now: now.addingTimeInterval(4))
+        XCTAssertEqual(monitor.jobs.count, 1, monitor.errorMessage ?? "Missing queued file")
+        let first = try XCTUnwrap(monitor.jobs.first)
+        let snapshot = monitor.root.appendingPathComponent("Sources/\(first.id.uuidString)/Article.txt")
+        try Data("Revised text, saved while the original is queued.".utf8).write(to: input)
+        XCTAssertEqual(try String(contentsOf: snapshot, encoding: .utf8), "Original text.")
+        await monitor.scanOnce(now: now.addingTimeInterval(5))
+        await monitor.scanOnce(now: now.addingTimeInterval(9))
+        XCTAssertEqual(monitor.jobs.count, 2)
+        let restored = WatchFolderService(manual: manual, dataRoot: root, connectWorker: false)
+        XCTAssertTrue(restored.configuration.enabled)
+        XCTAssertEqual(restored.jobs.count, 2)
+        await restored.scanOnce(now: now.addingTimeInterval(12))
+        await restored.scanOnce(now: now.addingTimeInterval(16))
+        XCTAssertEqual(restored.jobs.count, 2, "Relaunch must not duplicate an already queued source version")
+    }
+
+    func testInterruptedPublicationReusesItsPlannedOutputAndPreservesCollisions() throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let unrelated = root.appendingPathComponent("Article.m4b")
+        try Data("an existing audiobook".utf8).write(to: unrelated)
+        let bytes = Data("verified artifact".utf8)
+        let digest = TextFileNames.digest(bytes)
+        let next = try WatchFolderService.destination(in: root, sourceName: "Article.txt", planned: nil, digest: digest)
+        XCTAssertEqual(next.lastPathComponent, "Article (2).m4b")
+        try bytes.write(to: next)
+        let recovered = try WatchFolderService.destination(in: root, sourceName: "Article.txt", planned: next.lastPathComponent, digest: digest)
+        XCTAssertEqual(recovered, next)
+        let collision = try WatchFolderService.destination(in: root, sourceName: "Article.txt", planned: "Article.m4b", digest: digest)
+        XCTAssertEqual(collision.lastPathComponent, "Article (3).m4b")
+        XCTAssertEqual(try Data(contentsOf: unrelated), Data("an existing audiobook".utf8))
+    }
+
+    @MainActor
+    func testCorruptHistoryIsPreservedAndMonitoringStaysOff() throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let history = root.appendingPathComponent("AutomaticNarration/state.json")
+        try FileManager.default.createDirectory(at: history.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let corrupt = Data("incomplete history".utf8)
+        try corrupt.write(to: history)
+        let monitor = WatchFolderService(manual: BookVoicedModel(autoConnect: false), dataRoot: root, connectWorker: false)
+        XCTAssertFalse(monitor.canEnable)
+        XCTAssertNotNil(monitor.errorMessage)
+        XCTAssertEqual(try Data(contentsOf: history), corrupt)
+    }
+
+    @MainActor
+    func testPastedTextInspectionAndRealM4BConversion() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = BookVoicedModel(root: root, savePreferences: false)
+        try await idle(model, seconds: 30)
+        let text = "A short listening note.\n\nThe second paragraph is here, with café and naïve preserved."
+        XCTAssertTrue(model.importText(text, title: "Morning / note"))
+        try await idle(model, seconds: 30)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(model.book?.title, "Morning note")
+        XCTAssertEqual(model.sections.count, 1)
+        XCTAssertEqual(model.sections.first?.text, text)
+        let expectedCover = try XCTUnwrap(model.book?.coverBase64.flatMap { Data(base64Encoded: $0) })
+        let source = try XCTUnwrap(model.sourceURL)
+        let output = root.appendingPathComponent("pasted.m4b")
+        model.convert(to: output, epub: source, overwrite: false)
+        try await idle(model, seconds: 120)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(model.completedURL, output)
+        XCTAssertGreaterThan(try Data(contentsOf: output).count, 1000)
+        try await assertArtwork(in: output, expected: expectedCover)
+    }
+
+    @MainActor
+    func testWatchedTextCreatesRealAudioWithoutOverwritingAndRelaunchDoesNotDuplicate() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let inbox = root.appendingPathComponent("Inbox"), output = root.appendingPathComponent("Audio")
+        try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let existing = output.appendingPathComponent("Morning.m4b")
+        let sentinel = Data("Keep this existing audiobook".utf8)
+        try sentinel.write(to: existing)
+        let source = inbox.appendingPathComponent("Morning.txt")
+        let text = Data("Good morning. This text became an audiobook automatically.".utf8)
+        try text.write(to: source)
+        let manual = BookVoicedModel(root: root, savePreferences: false)
+        let monitor = WatchFolderService(manual: manual, dataRoot: root)
+        try await idle(manual, seconds: 30)
+        try await idle(monitor.worker, seconds: 30)
+        try monitor.setFolder(inbox, input: true)
+        try monitor.setFolder(output, input: false)
+        monitor.setEnabled(true)
+        let now = Date()
+        await monitor.scanOnce(now: now)
+        await monitor.scanOnce(now: now.addingTimeInterval(4))
+        let conversion = Task { await monitor.processNextIfPossible() }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(manual.backgroundNarrationActive, "Automatic narration must reserve the voice engine")
+        XCTAssertFalse(manual.canNarrate)
+        await conversion.value
+        XCTAssertFalse(manual.backgroundNarrationActive)
+        XCTAssertEqual(monitor.jobs.first?.state, .completed, monitor.jobs.first?.message ?? "No completed job")
+        XCTAssertEqual(try Data(contentsOf: source), text)
+        XCTAssertEqual(try Data(contentsOf: existing), sentinel)
+        let generated = output.appendingPathComponent("Morning (2).m4b")
+        XCTAssertGreaterThan(try Data(contentsOf: generated).count, 1000)
+        try await assertArtwork(in: generated)
+        let restored = WatchFolderService(manual: manual, dataRoot: root, connectWorker: false)
+        await restored.scanOnce(now: now.addingTimeInterval(10))
+        await restored.scanOnce(now: now.addingTimeInterval(14))
+        XCTAssertEqual(restored.jobs.count, 1)
+        XCTAssertEqual(restored.pendingCount, 0)
+    }
+
+    @MainActor
+    func testFailedPublicationRetriesVerifiedAudioWithoutNarratingAgain() async throws {
+        let root = try temporaryRoot()
+        let inbox = root.appendingPathComponent("Inbox"), output = root.appendingPathComponent("Audio")
+        try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: output.path)
+            try? FileManager.default.removeItem(at: root)
+        }
+        try Data("A short note for the publication recovery test.".utf8).write(to: inbox.appendingPathComponent("Recovery.txt"))
+        let manual = BookVoicedModel(root: root, savePreferences: false)
+        let monitor = WatchFolderService(manual: manual, dataRoot: root)
+        try await idle(manual, seconds: 30)
+        try await idle(monitor.worker, seconds: 30)
+        try monitor.setFolder(inbox, input: true)
+        try monitor.setFolder(output, input: false)
+        monitor.setEnabled(true)
+        await monitor.scanOnce()
+        await monitor.scanOnce(now: Date().addingTimeInterval(4))
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: output.path)
+        await monitor.processNextIfPossible()
+        let failed = try XCTUnwrap(monitor.jobs.first)
+        XCTAssertEqual(failed.state, .failed)
+        XCTAssertNotNil(failed.verifiedDigest, failed.message ?? "Missing retained audio")
+        let narrationStarted = monitor.worker.startedAt
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: output.path)
+        monitor.retry(failed.id)
+        await monitor.processNextIfPossible()
+        XCTAssertEqual(monitor.jobs.first?.state, .completed, monitor.jobs.first?.message ?? "Retry failed")
+        XCTAssertEqual(monitor.worker.startedAt, narrationStarted, "Publication retry must reuse verified audio")
+        XCTAssertGreaterThan(try Data(contentsOf: output.appendingPathComponent("Recovery.m4b")).count, 1000)
+        try await assertArtwork(in: output.appendingPathComponent("Recovery.m4b"))
+    }
+
+    @MainActor
+    private func assertArtwork(in url: URL, expected: Data? = nil) async throws {
+        let embedded = try await AudiobookArtwork.embeddedCover(in: url)
+        let data = try XCTUnwrap(embedded, "The completed M4B must contain portable artwork")
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(data: data))
+        XCTAssertEqual(bitmap.pixelsWide, 1200)
+        XCTAssertEqual(bitmap.pixelsHigh, 1200)
+        if let expected { XCTAssertEqual(data, expected, "The embedded cover must match the inspection preview") }
+        var finderInfo = [UInt8](repeating: 0, count: 32)
+        let count = getxattr(url.path, "com.apple.FinderInfo", &finderInfo, finderInfo.count, 0, 0)
+        XCTAssertEqual(count, 32, "The published file must have Finder icon metadata")
+        XCTAssertNotEqual(finderInfo[8] & 0x04, 0, "The Finder custom-icon flag must be set")
+    }
+
+    func testRecoveryQueuesOnlyInterruptedJobs() {
+        let states: [WatchFolderJob.State] = [.queued, .converting, .saving, .completed, .failed]
+        var saved = WatchFolderState(jobs: states.map { state in
+            var job = WatchFolderJob(identity: UUID().uuidString, sourceName: "Article.txt", sourceDigest: "digest",
+                                     outputBookmark: Data(), voice: "bm_george", speed: 1)
+            job.state = state
+            return job
+        })
+        saved.recoverInterruptedJobs()
+        XCTAssertEqual(saved.jobs.map(\.state), [.queued, .queued, .queued, .completed, .failed])
+    }
+
+    @MainActor
+    func testWorkspaceWindowReopensAndClosingKeepsAppAlive() async throws {
+        let delegate = BookVoicedDelegate()
+        try await idle(delegate.model, seconds: 30)
+        delegate.showWindow(false)
+        try await Task.sleep(for: .milliseconds(100))
+        let window = try XCTUnwrap(NSApp.keyWindow)
+        XCTAssertEqual(window.title, "BookVoiced")
+        window.close()
+        XCTAssertFalse(window.isVisible)
+        XCTAssertFalse(delegate.applicationShouldTerminateAfterLastWindowClosed(NSApp))
+        delegate.showWindow(true)
+        XCTAssertTrue(window.isVisible)
+        XCTAssertTrue(delegate.model.showAutomaticNarration)
+        let root = try temporaryRoot()
+        defer { window.close(); try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("Finder note.txt")
+        try Data("Opened through the application document handler.".utf8).write(to: source)
+        delegate.application(NSApp, open: [source])
+        try await idle(delegate.model, seconds: 30)
+        XCTAssertFalse(delegate.model.showAutomaticNarration)
+        XCTAssertEqual(delegate.model.book?.title, "Finder note")
+        try await idle(delegate.monitor.worker, seconds: 30)
+    }
+
+    @MainActor
+    private func idle(_ model: BookVoicedModel, seconds: Double) async throws {
+        let deadline = Date().addingTimeInterval(seconds)
+        while model.busy && Date() < deadline { try await Task.sleep(for: .milliseconds(100)) }
+        if model.busy { model.cancel(); XCTFail("Timed out: \(model.status)"); throw NSError(domain: "TextTests", code: 1) }
+    }
+}
