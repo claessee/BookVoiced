@@ -8,16 +8,20 @@ import tarfile
 project = Path(__file__).resolve().parents[1]
 output = project / 'Distribution/Notices'
 output.mkdir(parents=True, exist_ok=True)
+(output / 'Sources').mkdir(parents=True, exist_ok=True)
 packages = []
 for distribution in metadata.distributions():
     name = distribution.metadata['Name']
-    if name.lower() in {'pip', 'pyinstaller', 'pyinstaller-hooks-contrib', 'setuptools', 'altgraph', 'macholib', 'cmake'}:
+    # The PyInstaller bootloader is shipped, including its GPL bootloader exception.
+    if name.lower() in {'pip', 'pyinstaller-hooks-contrib', 'setuptools', 'altgraph', 'macholib', 'cmake'}:
         continue
     target = output / 'Dependencies' / name
     target.mkdir(parents=True, exist_ok=True)
     (target / 'METADATA.txt').write_text(distribution.read_text('METADATA') or distribution.read_text('PKG-INFO') or '')
     for item in distribution.files or []:
-        if any(word in str(item).lower() for word in ('license', 'copying', 'copyright', 'notice', 'authors')) and distribution.locate_file(item).is_file():
+        if (Path(str(item)).suffix not in {'.py', '.pyc'}
+                and any(word in str(item).lower() for word in ('license', 'copying', 'copyright', 'notice', 'authors'))
+                and distribution.locate_file(item).is_file()):
             destination = target / str(item).replace('/', '__')
             shutil.copyfile(distribution.locate_file(item), destination)
     packages.append({'name': name, 'version': distribution.version})
@@ -34,6 +38,8 @@ for original, destination in (
     ('libsndfile-1.2.2.tar.xz', 'libsndfile-1.2.2.tar.xz'),
 ):
     shutil.copyfile(project / 'build/portable' / original, output / 'Sources' / destination)
+shutil.copyfile(project / 'Distribution/COMPLIANCE.md', output / 'COMPLIANCE.md')
+shutil.copyfile(project / 'Distribution/NATIVE-DEPENDENCIES.md', output / 'NATIVE-DEPENDENCIES.md')
 shutil.copyfile(project / 'build/portable/espeak-loader-license.txt', output / 'espeakng-loader-LICENSE.txt')
 shutil.copyfile(project / 'build/portable/GPL-3.0.txt', output / 'eSpeak-GPL-3.0.txt')
 shutil.copyfile(project / 'build/portable/Kokoro-LICENSE.txt', output / 'Kokoro-LICENSE.txt')
@@ -44,7 +50,9 @@ shutil.copyfile(project / 'scripts/build-native-libraries.sh', output / 'Sources
 # Readable Python dependency source, separate from the executable's bytecode.
 with tarfile.open(output / 'Sources/python-speech-source.tar.gz', 'w:gz') as archive:
     for name in ('ebooklib', 'phonemizer', 'kokoro_onnx', 'espeakng_loader'):
-        module = __import__(name)
-        directory = Path(module.__file__).parent
+        distribution = metadata.distribution(name.replace('_', '-'))
+        directory = Path(distribution.locate_file(name))
+        if not directory.is_dir():
+            raise RuntimeError(f'Missing installed source directory: {name}')
         for source in directory.rglob('*.py'):
             archive.add(source, arcname=str(Path(name) / source.relative_to(directory)))

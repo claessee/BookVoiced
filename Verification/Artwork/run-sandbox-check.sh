@@ -2,16 +2,16 @@
 set -euo pipefail
 PROJECT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$PROJECT"
-APP="$PROJECT/build/DerivedData/Build/Products/Release/BookVoiced.app"
-HARNESS="$PROJECT/build/ArtworkSandboxHarness.app"
+APP="${1:-$PROJECT/build/DerivedData/Build/Products/Release/BookVoiced.app}"
+WORK="$(mktemp -d "$PROJECT/build/release-artwork.XXXXXX")"
+HARNESS="$WORK/ArtworkSandboxHarness.app"
 SIGNATURE=$(/usr/bin/codesign -dv --verbose=4 "$APP" 2>&1)
-SIGNING_TEAM=$(print -r -- "$SIGNATURE" | sed -n 's/^TeamIdentifier=//p')
-IDENTITY=$(print -r -- "$SIGNATURE" | sed -n 's/^Authority=//p' | head -n 1)
-[[ -n "$SIGNING_TEAM" && -n "$IDENTITY" ]]
+IDENTITY="${BOOKVOICED_SIGNING_IDENTITY:-$(print -r -- "$SIGNATURE" | sed -n 's/^Authority=//p' | head -n 1)}"
+[[ -n "$IDENTITY" ]]
 ditto "$APP" "$HARNESS"
 mkdir -p "$HARNESS/Contents/Resources/TestFixtures"
 cp build/portable/covered-fixture.epub "$HARNESS/Contents/Resources/TestFixtures/"
-/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier studio.klarhet.bookvoiced.artwork-verification.${SIGNING_TEAM:l}" "$HARNESS/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier studio.klarhet.bookvoiced.artwork-verification.$(basename "$WORK")" "$HARNESS/Contents/Info.plist"
 xcrun swiftc -parse-as-library -target arm64-apple-macos15.6 \
   -module-cache-path build/ArtworkHarnessModuleCache \
   BookVoiced/Services/EngineConfiguration.swift BookVoiced/Services/ConverterSession.swift \

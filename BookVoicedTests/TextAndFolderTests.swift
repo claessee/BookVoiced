@@ -4,6 +4,49 @@ import XCTest
 @testable import BookVoiced
 
 final class TextAndFolderTests: XCTestCase {
+    @MainActor
+    func testCloseBookPreservesActiveWork() {
+        let model = BookVoicedModel(autoConnect: false, savePreferences: false)
+        let input = URL(fileURLWithPath: "/tmp/book.epub")
+        model.sourceURL = input
+        model.operation = .converting
+        model.closeBook()
+        XCTAssertEqual(model.sourceURL, input)
+        model.operation = .idle
+        model.backgroundNarrationActive = true
+        model.closeBook()
+        XCTAssertNil(model.sourceURL)
+        XCTAssertTrue(model.backgroundNarrationActive)
+        XCTAssertEqual(model.status, "Choose a book to begin.")
+    }
+
+    @MainActor
+    func testInvalidatingPreviewRestoresRelevantStatus() {
+        let model = BookVoicedModel(autoConnect: false, savePreferences: false)
+        model.previewReady = true
+        model.status = "Preview ready · 10 seconds from the selected section."
+        model.stopPreview()
+        XCTAssertFalse(model.previewReady)
+        XCTAssertEqual(model.status, "Ready to narrate. Review the sections and choose a voice.")
+
+        model.outputURL = URL(fileURLWithPath: "/tmp/example.m4b")
+        model.previewReady = true
+        model.status = "Preview ready · 10 seconds from the selected section."
+        model.stopPreview()
+        XCTAssertEqual(model.status, "Output location selected. Ready to create your audiobook.")
+
+        model.completedURL = model.outputURL
+        model.previewReady = true
+        model.status = "Preview ready · 10 seconds from the selected section."
+        model.stopPreview()
+        XCTAssertEqual(model.status, "Your audiobook is ready. Chapters and audio have been verified.")
+
+        model.previewReady = true
+        model.status = "A different operation needs attention."
+        model.stopPreview()
+        XCTAssertEqual(model.status, "A different operation needs attention.")
+    }
+
     private func temporaryRoot() throws -> URL {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("BookVoiced-text-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -43,6 +86,7 @@ final class TextAndFolderTests: XCTestCase {
         let monitor = WatchFolderService(manual: manual, dataRoot: root, connectWorker: false)
         try monitor.setFolder(inbox, input: true)
         try monitor.setFolder(output, input: false)
+        monitor.setCoverStyle(.moss)
         monitor.setEnabled(true)
         let input = inbox.appendingPathComponent("Article.txt")
         try Data("Original text.".utf8).write(to: input)
@@ -51,18 +95,66 @@ final class TextAndFolderTests: XCTestCase {
         await monitor.scanOnce(now: now.addingTimeInterval(4))
         XCTAssertEqual(monitor.jobs.count, 1, monitor.errorMessage ?? "Missing queued file")
         let first = try XCTUnwrap(monitor.jobs.first)
+        XCTAssertEqual(first.characterCount, "Original text.".unicodeScalars.count)
+        XCTAssertEqual(first.coverStyle, .moss)
+        XCTAssertEqual(monitor.lastSuccessfulScan, now.addingTimeInterval(4))
         let snapshot = monitor.root.appendingPathComponent("Sources/\(first.id.uuidString)/Article.txt")
+        monitor.setCoverStyle(.teal)
         try Data("Revised text, saved while the original is queued.".utf8).write(to: input)
         XCTAssertEqual(try String(contentsOf: snapshot, encoding: .utf8), "Original text.")
         await monitor.scanOnce(now: now.addingTimeInterval(5))
         await monitor.scanOnce(now: now.addingTimeInterval(9))
         XCTAssertEqual(monitor.jobs.count, 2)
+        XCTAssertEqual(monitor.jobs.last?.coverStyle, .teal)
         let restored = WatchFolderService(manual: manual, dataRoot: root, connectWorker: false)
         XCTAssertTrue(restored.configuration.enabled)
         XCTAssertEqual(restored.jobs.count, 2)
+        XCTAssertEqual(restored.jobs.first?.characterCount, first.characterCount)
+        XCTAssertEqual(restored.jobs.first?.coverStyle, .moss)
+        XCTAssertEqual(restored.configuration.coverStyle, .teal)
         await restored.scanOnce(now: now.addingTimeInterval(12))
         await restored.scanOnce(now: now.addingTimeInterval(16))
         XCTAssertEqual(restored.jobs.count, 2, "Relaunch must not duplicate an already queued source version")
+    }
+
+    func testListeningEstimatesAndOlderQueueRecords() throws {
+        XCTAssertEqual(NarrationEstimate.label(characters: 900, speed: 1), "1 min")
+        XCTAssertEqual(NarrationEstimate.label(characters: 2700, speed: 1.5), "2 min")
+        XCTAssertEqual(NarrationEstimate.label(characters: 100, speed: 1), "under 1 min")
+        XCTAssertNil(NarrationEstimate.label(characters: 100, speed: 0))
+        XCTAssertEqual(NarrationEstimate.characterCount(in: Data("A🙂".utf8)), 2)
+        XCTAssertEqual(NarrationEstimate.characterCount(in: Data([0xFF, 0xFE, 0x41, 0x00])), 1)
+        XCTAssertNil(NarrationEstimate.characterCount(in: Data([0xFF, 0xFF])))
+
+        let oldJob = WatchFolderJob(identity: "old", sourceName: "Old.txt", sourceDigest: "digest",
+                                    outputBookmark: Data(), voice: "bm_george", speed: 1)
+        let encoded = try JSONEncoder().encode(oldJob)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        object.removeValue(forKey: "characterCount")
+        object.removeValue(forKey: "coverStyle")
+        let legacyData = try JSONSerialization.data(withJSONObject: object)
+        let legacyJob = try JSONDecoder().decode(WatchFolderJob.self, from: legacyData)
+        XCTAssertNil(legacyJob.characterCount)
+        XCTAssertNil(legacyJob.coverStyle)
+        let oldConfiguration = try JSONEncoder().encode(WatchFolderConfiguration())
+        XCTAssertNil(try JSONDecoder().decode(WatchFolderConfiguration.self, from: oldConfiguration).coverStyle)
+    }
+
+    @MainActor
+    func testFallbackArtworkUsesStableDistinctPalettes() throws {
+        let titles = ["A", "C", "Morning note"]
+        let covers = try titles.map { try AudiobookArtwork.png(title: $0) }
+        XCTAssertEqual(covers[0], try AudiobookArtwork.png(title: titles[0]))
+        let backgrounds = try covers.map { data -> String in
+            let bitmap = try XCTUnwrap(NSBitmapImageRep(data: data))
+            let color = try XCTUnwrap(bitmap.colorAt(x: 20, y: 20)?.usingColorSpace(.deviceRGB))
+            return String(format: "%.3f,%.3f,%.3f", color.redComponent, color.greenComponent, color.blueComponent)
+        }
+        XCTAssertEqual(Set(backgrounds).count, 3, "The fallback styles should have visibly different backgrounds")
+        let selected = try [FallbackCoverStyle.teal, .slate, .moss].map {
+            try AudiobookArtwork.png(title: "The same title", style: $0)
+        }
+        XCTAssertEqual(Set(selected).count, 3, "A chosen style must change the cover for the same title")
     }
 
     func testInterruptedPublicationReusesItsPlannedOutputAndPreservesCollisions() throws {
@@ -106,10 +198,14 @@ final class TextAndFolderTests: XCTestCase {
         XCTAssertTrue(model.importText(text, title: "Morning / note"))
         try await idle(model, seconds: 30)
         XCTAssertNil(model.errorMessage)
+        XCTAssertTrue(model.sourceIsPastedText)
         XCTAssertEqual(model.book?.title, "Morning note")
         XCTAssertEqual(model.sections.count, 1)
         XCTAssertEqual(model.sections.first?.text, text)
+        XCTAssertTrue(model.hasFallbackCover)
+        XCTAssertTrue(model.setFallbackCoverStyle(.slate))
         let expectedCover = try XCTUnwrap(model.book?.coverBase64.flatMap { Data(base64Encoded: $0) })
+        XCTAssertEqual(expectedCover, try AudiobookArtwork.png(title: "Morning note", style: .slate))
         let source = try XCTUnwrap(model.sourceURL)
         let output = root.appendingPathComponent("pasted.m4b")
         model.convert(to: output, epub: source, overwrite: false)
@@ -118,6 +214,10 @@ final class TextAndFolderTests: XCTestCase {
         XCTAssertEqual(model.completedURL, output)
         XCTAssertGreaterThan(try Data(contentsOf: output).count, 1000)
         try await assertArtwork(in: output, expected: expectedCover)
+        model.closeBook()
+        XCTAssertFalse(model.sourceIsPastedText)
+        XCTAssertNil(model.sourceURL)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: output.path))
     }
 
     @MainActor
@@ -139,10 +239,12 @@ final class TextAndFolderTests: XCTestCase {
         try await idle(monitor.worker, seconds: 30)
         try monitor.setFolder(inbox, input: true)
         try monitor.setFolder(output, input: false)
+        monitor.setCoverStyle(.moss)
         monitor.setEnabled(true)
         let now = Date()
         await monitor.scanOnce(now: now)
         await monitor.scanOnce(now: now.addingTimeInterval(4))
+        monitor.setCoverStyle(.teal)
         let conversion = Task { await monitor.processNextIfPossible() }
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertTrue(manual.backgroundNarrationActive, "Automatic narration must reserve the voice engine")
@@ -154,7 +256,7 @@ final class TextAndFolderTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: existing), sentinel)
         let generated = output.appendingPathComponent("Morning (2).m4b")
         XCTAssertGreaterThan(try Data(contentsOf: generated).count, 1000)
-        try await assertArtwork(in: generated)
+        try await assertArtwork(in: generated, expected: AudiobookArtwork.png(title: "Morning", style: .moss))
         let restored = WatchFolderService(manual: manual, dataRoot: root, connectWorker: false)
         await restored.scanOnce(now: now.addingTimeInterval(10))
         await restored.scanOnce(now: now.addingTimeInterval(14))

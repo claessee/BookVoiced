@@ -3,21 +3,24 @@ set -euo pipefail
 PROJECT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$PROJECT"
 mkdir -p Verification/Sandbox
-scripts/build-engine.sh > Verification/Sandbox/build-engine.log 2>&1
-xcodebuild -project BookVoiced.xcodeproj -scheme BookVoiced -configuration Release \
-  -destination 'platform=macOS' -derivedDataPath build/SandboxDerivedData build \
-  > Verification/Sandbox/build-release.log 2>&1
-APP="$PROJECT/build/SandboxDerivedData/Build/Products/Release/BookVoiced.app"
+if [[ -n "${1:-}" ]]; then
+  APP="$1"
+else
+  scripts/build-engine.sh > Verification/Sandbox/build-engine.log 2>&1
+  xcodebuild -project BookVoiced.xcodeproj -scheme BookVoiced -configuration Release \
+    -destination 'platform=macOS' -derivedDataPath build/SandboxDerivedData build \
+    > Verification/Sandbox/build-release.log 2>&1
+  APP="$PROJECT/build/SandboxDerivedData/Build/Products/Release/BookVoiced.app"
+fi
 python3 scripts/audit-sandbox.py "$APP" --development > Verification/Sandbox/audit-release.json
-HARNESS="$PROJECT/build/SandboxHarness.app"
+WORK="$(mktemp -d "$PROJECT/build/release-sandbox.XXXXXX")"
+HARNESS="$WORK/SandboxHarness.app"
 SIGNATURE=$(/usr/bin/codesign -dv --verbose=4 "$APP" 2>&1)
-SIGNING_TEAM=$(print -r -- "$SIGNATURE" | sed -n 's/^TeamIdentifier=//p')
-[[ -n "$SIGNING_TEAM" ]] || { print -u2 'No signing team found'; exit 1; }
 ditto "$APP" "$HARNESS"
 mkdir -p "$HARNESS/Contents/Resources/TestFixtures"
 build/portable/python/bin/python3 scripts/create-portable-fixture.py
 cp build/portable/covered-fixture.epub "$HARNESS/Contents/Resources/TestFixtures/"
-/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier studio.klarhet.bookvoiced.sandbox-verification.${SIGNING_TEAM:l}" "$HARNESS/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier studio.klarhet.bookvoiced.sandbox-verification.$(basename "$WORK")" "$HARNESS/Contents/Info.plist"
 xcrun swiftc -parse-as-library -target arm64-apple-macos15.6 \
   -module-cache-path build/HarnessModuleCache \
   BookVoiced/Services/EngineConfiguration.swift BookVoiced/Services/ConverterSession.swift \

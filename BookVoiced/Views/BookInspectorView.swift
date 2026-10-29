@@ -13,14 +13,14 @@ struct BookHeaderView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.accent.opacity(0.08))
                 }
             }
-            .frame(width: 64, height: 90)
+            .frame(width: 94, height: 124)
             .clipShape(RoundedRectangle(cornerRadius: 4))
             .shadow(color: .black.opacity(0.12), radius: 5, x: 0, y: 3)
             .accessibilityLabel("Book cover")
             VStack(alignment: .leading, spacing: 7) {
                 Eyebrow(text: "Your book")
                 Text(model.book?.title ?? "Reading your book…")
-                    .font(.system(size: 26, weight: .medium, design: .serif)).lineLimit(2).textSelection(.enabled)
+                    .font(.system(size: 28, weight: .medium, design: .serif)).lineLimit(2).textSelection(.enabled)
                 Text(model.book?.author.flatMap { $0.isEmpty ? nil : $0 } ?? model.sourceURL?.lastPathComponent ?? "")
                     .font(.system(size: 13)).foregroundStyle(.secondary).textSelection(.enabled)
                 if model.book != nil {
@@ -31,6 +31,13 @@ struct BookHeaderView: View {
                         Text("·")
                         Text("\((model.book?.characterCount ?? 0).formatted()) characters")
                     }.font(.caption).foregroundStyle(.secondary)
+                }
+                if model.hasFallbackCover {
+                    Picker("Cover style", selection: Binding(get: { model.fallbackCoverStyle }, set: { _ = model.setFallbackCoverStyle($0) })) {
+                        ForEach(FallbackCoverStyle.allCases) { style in Text(style.title).tag(style) }
+                    }.frame(maxWidth: 220).disabled(model.busy)
+                        .help("Choose a style for the cover shown here and embedded in your audiobook")
+                        .accessibilityIdentifier("coverStylePicker")
                 }
             }
             Spacer(minLength: 8)
@@ -61,6 +68,10 @@ struct BookInspectorView: View {
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(section.title).font(.system(size: 12, weight: .medium)).lineLimit(3)
                                 Text("\(section.charCount.formatted()) characters").font(.system(size: 10)).foregroundStyle(.secondary)
+                                if let duration = NarrationEstimate.label(characters: section.charCount, speed: model.speed) {
+                                    Text("About \(duration)").font(.system(size: 10)).foregroundStyle(Theme.accent)
+                                        .help("Approximate listening length at the selected pace")
+                                }
                             }
                         }
                         .padding(.vertical, 7).tag(section.index)
@@ -72,7 +83,7 @@ struct BookInspectorView: View {
                 .accessibilityIdentifier("sectionList")
                 Text("Every included section will be narrated in this order.")
                     .font(.caption).foregroundStyle(.secondary).padding(16)
-            }.frame(minWidth: 190, idealWidth: 220, maxWidth: 300)
+            }.frame(minWidth: 190, idealWidth: 220, maxWidth: 300).card().padding(.trailing, 6)
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
@@ -88,6 +99,7 @@ struct BookInspectorView: View {
                 Divider()
                 ExtractedTextView(text: displayedText, identity: "\(model.sourceURL?.path ?? ""):\(showAllText ? "all" : String(model.selectedSection ?? 1))")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Theme.paper)
                 if !model.notices.isEmpty || model.languageNotice != nil {
                     Divider()
                     DisclosureGroup(isExpanded: $showNotices) {
@@ -103,8 +115,8 @@ struct BookInspectorView: View {
                             .font(.system(size: 12, weight: .medium))
                     }.padding(14)
                 }
-            }.frame(minWidth: 300)
-        }.card()
+            }.frame(minWidth: 300).card().padding(.leading, 6)
+        }
         .onChange(of: model.selectedSection) { model.stopPreview() }
     }
 

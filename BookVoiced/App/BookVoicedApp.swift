@@ -38,7 +38,7 @@ final class BookVoicedDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
         monitor.start()
         if !UserDefaults.standard.bool(forKey: "hasPresentedWorkspace") {
-            showWindow(true)
+            showWindow(false)
             UserDefaults.standard.set(true, forKey: "hasPresentedWorkspace")
         }
     }

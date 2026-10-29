@@ -1,0 +1,28 @@
+BookVoiced — copyright, licences and source
+
+Copyright © 2026 Klarhet Studio.
+
+The original BookVoiced application, converter and integration code are licensed
+under the GNU Affero General Public License, version 3 or (at your option) any
+later version. You may use, modify and redistribute this code under that licence.
+The full licence is provided as AGPL-3.0.txt in this directory.
+
+BookVoiced is distributed WITHOUT ANY WARRANTY; without even the implied warranty
+of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the licence for details.
+
+For each public release, matching app, converter and dependency source archives,
+including build and modification instructions, are provided free alongside the
+binary at https://github.com/claessee/BookVoiced/releases . The separate converter
+is not included in GitHub's automatic repository source ZIP. The repository and
+release assets will be publicly accessible when a public release is published.
+
+BookVoiced includes EbookLib (AGPL-3.0-or-later), phonemizer and eSpeak NG
+(GPL-3.0-or-later), FFmpeg, libsndfile and GNU libiconv (LGPL-2.1-or-later),
+and other components under their own licences. Dependency copyright and licence
+notices are in Dependencies/ and Python/ and in the standalone licence files.
+PyInstaller's bootloader has a GPL exception; see Dependencies/pyinstaller.
+Kokoro model weights are Apache-2.0; model attribution is in COMPLIANCE.md.
+The upstream Kokoro model card and voice description are included in this directory.
+
+SOURCE-REBUILD.md explains rebuilding and modifying LGPL libraries. This notice
+imposes no additional restriction on rights granted by third-party licences.

@@ -15,6 +15,34 @@ enum TextFileNames {
     }
 }
 
+/// A listening-length guide, not a prediction of conversion time.
+enum NarrationEstimate {
+    static func label(characters: Int, speed: Double) -> String? {
+        guard characters > 0, speed.isFinite, (0.5...2).contains(speed) else { return nil }
+        let minutes = Double(characters) / (900 * speed)
+        if minutes < 1 { return "under 1 min" }
+        let rounded = Int(minutes.rounded())
+        let hours = rounded / 60
+        let remainder = rounded % 60
+        if hours == 0 { return "\(rounded) min" }
+        if remainder == 0 { return "\(hours) hr" }
+        return "\(hours) hr \(remainder) min"
+    }
+
+    static func characterCount(in data: Data) -> Int? {
+        let bytes = [UInt8](data.prefix(3))
+        let text: String?
+        if bytes.starts(with: [0xFF, 0xFE]) || bytes.starts(with: [0xFE, 0xFF]) {
+            text = String(data: data, encoding: .utf16)
+        } else {
+            text = String(data: data, encoding: .utf8)
+        }
+        guard let text else { return nil }
+        let scalars = text.unicodeScalars
+        return scalars.count - (scalars.first?.value == 0xFEFF ? 1 : 0)
+    }
+}
+
 struct TextFileObservation: Sendable {
     var size: Int
     var modified: Date
@@ -26,6 +54,7 @@ struct DiscoveredTextFile: Sendable {
     let name: String
     let data: Data
     let digest: String
+    let characterCount: Int?
 }
 
 struct TextFolderScan: Sendable {
@@ -82,7 +111,8 @@ enum TextFolderScanner {
                     result.observations[name] = nil
                     continue
                 }
-                result.files.append(DiscoveredTextFile(name: name, data: data, digest: TextFileNames.digest(data)))
+                result.files.append(DiscoveredTextFile(name: name, data: data, digest: TextFileNames.digest(data),
+                                                       characterCount: NarrationEstimate.characterCount(in: data)))
                 observation.submitted = true
                 result.observations[name] = observation
             } catch {

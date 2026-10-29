@@ -11,7 +11,9 @@ final class BookVoicedModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published var voices: [NarrationVoice] = []
     @Published var languages: [String] = []
     @Published var book: ConverterEvent?
+    @Published private(set) var fallbackCoverStyle: FallbackCoverStyle = .automatic
     @Published var sourceURL: URL?
+    @Published private(set) var sourceIsPastedText = false
     @Published var outputURL: URL?
     @Published var completedURL: URL?
     @Published var selectedSection: Int?
@@ -48,6 +50,7 @@ final class BookVoicedModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     var busy: Bool { operation != .idle }
     var sections: [BookSection] { book?.chapters ?? [] }
+    var hasFallbackCover: Bool { book != nil && fallbackCoverURL != nil }
     var section: BookSection? { sections.first { $0.index == selectedSection } }
     var engineReady: Bool { engineRoot != nil && !voices.isEmpty }
     var canNarrate: Bool { book != nil && engineReady && !voice.isEmpty && !busy && !backgroundNarrationActive }
@@ -102,7 +105,8 @@ final class BookVoicedModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
         if let previous = importedBookURL { try? FileManager.default.removeItem(at: previous.deletingLastPathComponent()) }
         importedBookURL = imported
         fallbackCoverURL = nil
-        book = nil; sourceURL = url; completedURL = nil; selectedSection = nil
+        fallbackCoverStyle = .automatic
+        book = nil; sourceURL = url; sourceIsPastedText = false; completedURL = nil; selectedSection = nil
         outputURL = nil; outputAccess = nil
         contentNotices = []
         begin(.inspecting, status: "Reading your text…")
@@ -137,6 +141,27 @@ final class BookVoicedModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
         }
     }
 
+    /// Keep the displayed fallback and the file passed to the converter in sync.
+    @discardableResult
+    func setFallbackCoverStyle(_ style: FallbackCoverStyle) -> Bool {
+        guard !busy, let coverURL = fallbackCoverURL, let book else { return false }
+        if style == fallbackCoverStyle { return true }
+        do {
+            let title = book.title ?? sourceURL?.deletingPathExtension().lastPathComponent ?? "Untitled text"
+            let cover = try AudiobookArtwork.png(title: title, author: book.author, style: style)
+            try cover.write(to: coverURL, options: .atomic)
+            self.book?.coverBase64 = cover.base64EncodedString()
+            fallbackCoverStyle = style
+            if completedURL != nil {
+                status = "Cover updated for your next audiobook. The saved file is unchanged."
+            }
+            return true
+        } catch {
+            errorMessage = "The audiobook cover could not be updated: \(error.localizedDescription)"
+            return false
+        }
+    }
+
     @discardableResult
     func importText(_ text: String, title: String) -> Bool {
         guard !busy, engineReady, let engineRoot else { return false }
@@ -151,11 +176,24 @@ final class BookVoicedModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
             let file = directory.appendingPathComponent(TextFileNames.safeTitle(title) + ".txt")
             try Data(text.utf8).write(to: file, options: .atomic)
             openBook(file)
-            return sourceURL == file
+            let imported = sourceURL == file
+            if imported { sourceIsPastedText = true }
+            return imported
         } catch {
             errorMessage = "The text could not be imported: \(error.localizedDescription)"
             return false
         }
+    }
+
+    func closeBook() {
+        guard !busy else { return }
+        stopPreview()
+        book = nil; sourceURL = nil; sourceIsPastedText = false; selectedSection = nil
+        outputURL = nil; outputAccess = nil; completedURL = nil
+        pendingBook = nil; pendingBookAccess = nil; fallbackCoverURL = nil
+        errorMessage = nil; diagnostics = ""; contentNotices = []
+        progress = nil; phase = ""; startedAt = nil; terminalEvent = nil
+        status = "Choose a book to begin."
     }
 
     func chooseEngine() {
@@ -325,6 +363,15 @@ final class BookVoicedModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
 
     func stopPreview() {
+        if previewReady && status.hasPrefix("Preview ready ·") {
+            if completedURL != nil {
+                status = "Your audiobook is ready. Chapters and audio have been verified."
+            } else if outputURL != nil {
+                status = "Output location selected. Ready to create your audiobook."
+            } else {
+                status = "Ready to narrate. Review the sections and choose a voice."
+            }
+        }
         player?.stop(); player = nil; previewReady = false; previewPlaying = false; previewText = ""
         if let previewURL { try? FileManager.default.removeItem(at: previewURL) }
         previewURL = nil

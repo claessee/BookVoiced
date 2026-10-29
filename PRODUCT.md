@@ -32,11 +32,11 @@ Original text files remain untouched. Known input versions are not repeatedly co
 - The prepared runtime includes 28 English voices, with George as the current default.
 - Pace can be adjusted from 0.5× to 2×.
 - Output is an AAC M4B with title metadata and named chapter markers.
-- Existing EPUB covers are preserved. Sources without a cover receive a local BookVoiced cover with the document title, in the app's teal and ivory style.
+- Existing EPUB covers are preserved. Sources without a cover receive a local BookVoiced cover with the document title. The default selects a coordinated teal, slate, or moss palette consistently from the title; either workflow can instead choose a specific palette.
 - Artwork is embedded in the M4B so it travels with the file. BookVoiced also sets a Finder custom icon when the destination supports it.
 - Completed audio, chapter boundaries, metadata, and expected cover presence are checked before publication. Audio also undergoes a full decode check.
 
-The inspection preview shows the artwork that will be embedded. Creating a cover requires no image-generation service, account, or extra user setting.
+The inspection preview shows the artwork that will be embedded. Creating a cover requires no image-generation service or account, and choosing a different palette is optional.
 
 ## Privacy and reliability
 
@@ -72,4 +72,4 @@ A fresh clone therefore needs the external converter and build dependencies prep
 
 ## Delivery status
 
-The native app, local conversions, watched-folder workflow, embedded artwork, and Finder icons have been exercised locally. Verification reports are dated evidence, not an assertion of a public release. Developer ID distribution, notarization, App Store/TestFlight submission, another-Mac acceptance, and physical phone playback are separate steps and must be described as verified only when they have actually been completed.
+The native app, local conversions, watched-folder workflow, embedded artwork, and Finder icons have been exercised locally. Verification reports are dated evidence, not an assertion of a public release. Free GitHub distribution, Developer ID signing, notarization, another-Mac acceptance, and physical phone playback are separate steps and must be described as verified only when they have actually been completed.

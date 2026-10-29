@@ -13,7 +13,9 @@ BookVoiced — macOS 15.6 or later, Apple Silicon
 
 Drag BookVoiced to Applications, then open it.
 Python, FFmpeg, and the 28 English voices are included. No Terminal setup or account is required.
-Previews and resumable jobs are kept in ~/Library/Application Support/BookVoiced.
-Open-source notices and source files are inside BookVoiced.app/Contents/Resources/Notices.
+Previews and resumable jobs stay in the app's macOS sandbox container.
+Choose Licences and Sources from the menu to read dependency notices.
+Matching app, converter and dependency source archives accompany the DMG on the same release.
 TXT
+/usr/bin/ditto "$PROJECT/Distribution/INSTALL.md" "$STAGING/Install.md"
 /usr/bin/hdiutil create -volname BookVoiced -srcfolder "$STAGING" -format UDZO "$OUTPUT"

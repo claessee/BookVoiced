@@ -20,6 +20,7 @@ tar -xf build/portable/libsndfile-1.2.2.tar.xz -C build/portable/libsndfile-sour
 from pathlib import Path
 p = Path('build/portable/espeak-source/cmake/deps.cmake')
 s = p.read_text().replace('else()\n  FetchContent_Declare(sonic-git', 'elseif(NOT DEFINED USE_LIBSONIC OR USE_LIBSONIC)\n  FetchContent_Declare(sonic-git')
+s = '# BookVoiced modification, 2026-10-25: respect USE_LIBSONIC=OFF; skip unused download.\n' + s
 p.write_text(s)
 PATCH
 "$CMAKE" -S build/portable/espeak-source -B build/portable/espeak-build \

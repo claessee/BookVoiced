@@ -1,10 +1,18 @@
 import AppKit
 import AVFoundation
 
+enum FallbackCoverStyle: String, CaseIterable, Codable, Identifiable {
+    case automatic, teal, slate, moss
+
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+}
+
 /// Local cover composition; the canonical converter still owns M4B packaging.
 @MainActor
 enum AudiobookArtwork {
     static func png(title: String, author: String? = nil,
+                    style: FallbackCoverStyle = .automatic,
                     brand: NSImage? = NSImage(named: "BrandIcon")) throws -> Data {
         let side = 1200
         guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side,
@@ -19,10 +27,33 @@ enum AudiobookArtwork {
         NSGraphicsContext.current = context
         context.imageInterpolation = .high
         let canvas = NSRect(x: 0, y: 0, width: CGFloat(side), height: CGFloat(side))
-        let deepTeal = NSColor(srgbRed: 0.025, green: 0.17, blue: 0.19, alpha: 1)
-        let softTeal = NSColor(srgbRed: 0.10, green: 0.32, blue: 0.34, alpha: 1)
-        NSGradient(starting: deepTeal, ending: softTeal)!.draw(in: canvas, angle: 65)
+        let cleanTitle = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let displayTitle = cleanTitle.isEmpty ? "Untitled text" : cleanTitle
+        // The automatic choice remains stable across launches and workflows.
+        let automaticIndex = Int(displayTitle.utf8.reduce(UInt64(14695981039346656037)) {
+            ($0 ^ UInt64($1)) &* 1099511628211
+        } % 3)
+        let paletteIndex: Int
+        switch style {
+        case .automatic: paletteIndex = automaticIndex
+        case .teal: paletteIndex = 0
+        case .slate: paletteIndex = 1
+        case .moss: paletteIndex = 2
+        }
+        let palettes: [(NSColor, NSColor)] = [
+            (NSColor(srgbRed: 0.025, green: 0.17, blue: 0.19, alpha: 1),
+             NSColor(srgbRed: 0.10, green: 0.32, blue: 0.34, alpha: 1)),
+            (NSColor(srgbRed: 0.11, green: 0.16, blue: 0.19, alpha: 1),
+             NSColor(srgbRed: 0.22, green: 0.29, blue: 0.32, alpha: 1)),
+            (NSColor(srgbRed: 0.12, green: 0.19, blue: 0.16, alpha: 1),
+             NSColor(srgbRed: 0.28, green: 0.34, blue: 0.26, alpha: 1))
+        ]
+        NSGradient(starting: palettes[paletteIndex].0, ending: palettes[paletteIndex].1)!.draw(in: canvas, angle: 65)
         let ivory = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.87, alpha: 1)
+        ivory.withAlphaComponent(0.18).setStroke()
+        let border = NSBezierPath(roundedRect: canvas.insetBy(dx: 55, dy: 55), xRadius: 18, yRadius: 18)
+        border.lineWidth = 2
+        border.stroke()
 
         draw("BOOKVOICED", in: NSRect(x: 100, y: 1090, width: 1000, height: 44),
              size: 27, color: ivory.withAlphaComponent(0.85), tracking: 5)
@@ -32,8 +63,6 @@ enum AudiobookArtwork {
         brand.draw(in: mark, from: .zero, operation: .sourceOver, fraction: 1)
         NSGraphicsContext.restoreGraphicsState()
 
-        let cleanTitle = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        let displayTitle = cleanTitle.isEmpty ? "Untitled text" : cleanTitle
         let titleArea = NSRect(x: 100, y: 235, width: 1000, height: 340)
         var size: CGFloat = 94
         var attributes = textAttributes(size: size, color: ivory, weight: .semibold)

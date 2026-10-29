@@ -21,6 +21,7 @@ final class BookVoicedIntegrationTests: XCTestCase {
         try await idle(model, seconds: 30)
         XCTAssertEqual(model.sections.map(\.title), ["Chapter 1", "Chapter 2"])
         XCTAssertNotNil(model.book?.coverBase64)
+        XCTAssertFalse(model.hasFallbackCover, "Existing EPUB covers should not offer fallback styles")
         let originalCover = try XCTUnwrap(model.book?.coverBase64.flatMap { Data(base64Encoded: $0) })
         XCTAssertNil(model.outputURL, "An EPUB grant does not authorize a sibling output")
         model.voice = "bm_george"
@@ -29,6 +30,8 @@ final class BookVoicedIntegrationTests: XCTestCase {
         XCTAssertTrue(model.previewReady, model.errorMessage ?? "Preview failed")
         XCTAssertTrue(model.previewPlaying)
         model.stopPreview()
+        XCTAssertFalse(model.previewReady)
+        XCTAssertFalse(model.status.contains("Preview ready"), "An invalidated sample must not remain ready in the status")
         let output = root.appendingPathComponent("story.m4b")
         model.convert(to: output, epub: input, overwrite: false)
         try await idle(model, seconds: 120)
@@ -48,6 +51,16 @@ final class BookVoicedIntegrationTests: XCTestCase {
         XCTAssertNil(model.errorMessage)
         XCTAssertEqual(model.completedURL, output)
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(".venv").path))
+        model.closeBook()
+        XCTAssertNil(model.sourceURL)
+        XCTAssertNil(model.book)
+        XCTAssertNil(model.completedURL)
+        XCTAssertTrue(model.engineReady)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: input.path), "Closing must preserve the original")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: output.path), "Closing must preserve the finished audiobook")
+        model.openBook(input)
+        try await idle(model, seconds: 30)
+        XCTAssertEqual(model.sections.count, 2, "A book can be opened again after returning to the start")
     }
 
     @MainActor

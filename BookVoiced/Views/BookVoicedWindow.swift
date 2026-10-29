@@ -4,34 +4,36 @@ struct BookVoicedWindow: View {
     @ObservedObject var model: BookVoicedModel
     @ObservedObject var monitor: WatchFolderService
     @State private var dropTargeted = false
+    @State private var confirmClosePastedText = false
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Picker("Workspace", selection: $model.showAutomaticNarration) {
-                    Text("Convert a file or text").tag(false)
-                    Text("Automatic narration").tag(true)
-                }.pickerStyle(.segmented).frame(width: 380)
-                Spacer()
-                Text("BookVoiced keeps running in the menu bar").font(.caption).foregroundStyle(.secondary)
-            }.padding(.horizontal, 24).padding(.top, 20)
+            WorkspaceHeader(model: model, monitor: monitor)
             if model.showAutomaticNarration { AutomaticNarrationView(monitor: monitor) }
             else { manualWorkspace }
-        }.background(Theme.canvas).frame(minWidth: 1000, minHeight: 750)
+        }.background(Theme.canvas).tint(Theme.controlAccent).frame(minWidth: 1000, minHeight: 750)
             .sheet(isPresented: $model.showTextEditor) { TextImportView(model: model) }
+            .alert("Close pasted text?", isPresented: $confirmClosePastedText) {
+                Button("Close Text", role: .destructive) { model.closeBook() }
+                Button("Cancel", role: .cancel) { }
+            } message: {
+                Text("Pasted text is not saved as a document. Save a copy elsewhere if you want to keep it.")
+            }
     }
 
     private var manualWorkspace: some View {
         VStack(spacing: 18) {
-            HStack {
-                HStack(spacing: 10) {
-                    Image(systemName: "book.pages").font(.system(size: 22, weight: .light)).foregroundStyle(Theme.accent)
-                    Text("BookVoiced").font(.system(size: 19, weight: .semibold))
-                }
+            HStack(alignment: .center) {
+                WorkspaceModeHeading(title: "Create an audiobook", detail: "Choose a file or text, then make it your own.")
                 Spacer()
-                Label("Local by design", systemImage: "lock.shield").font(.system(size: 11)).foregroundStyle(.secondary)
-                Button { model.showEngineSetup = true } label: { Image(systemName: "gearshape") }
-                    .buttonStyle(.plain).help("Local engine settings").disabled(model.busy)
-            }.padding(.horizontal, 4)
+                if model.sourceURL != nil {
+                    Button {
+                        if model.sourceIsPastedText { confirmClosePastedText = true }
+                        else { model.closeBook() }
+                    } label: {
+                        Label("Back to Start", systemImage: "chevron.left")
+                    }.disabled(model.busy).accessibilityIdentifier("backToStartButton")
+                }
+            }
             if model.sourceURL != nil {
                 BookHeaderView(model: model).id(model.sourceURL)
                 HStack(alignment: .top, spacing: 18) {
@@ -39,7 +41,10 @@ struct BookVoicedWindow: View {
                     NarrationPanel(model: model)
                 }.frame(maxHeight: .infinity)
             } else {
-                emptyState.frame(maxWidth: .infinity, maxHeight: .infinity).card()
+                emptyState.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(LinearGradient(colors: [Theme.surface, Theme.paper, Theme.heroTint], startPoint: .top, endPoint: .bottom),
+                                in: RoundedRectangle(cornerRadius: 18))
+                    .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.hairline, lineWidth: 1))
             }
             StatusView(model: model).fixedSize(horizontal: false, vertical: true).layoutPriority(1)
         }
@@ -60,11 +65,12 @@ struct BookVoicedWindow: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 22) {
-            Image("BrandIcon").resizable().scaledToFit().frame(width: 104, height: 104)
-                .clipShape(RoundedRectangle(cornerRadius: 24)).shadow(color: .black.opacity(0.09), radius: 10, y: 5)
+        VStack(spacing: 14) {
+            Image("BrandIcon").resizable().scaledToFit().frame(width: 110, height: 110)
+                .shadow(color: .black.opacity(0.16), radius: 14, y: 8)
+                .accessibilityHidden(true)
             VStack(spacing: 10) {
-                Text("Your words. A new voice.").font(.system(size: 34, weight: .medium, design: .serif))
+                Text("Your words. A new voice.").font(.system(size: 36, weight: .medium, design: .serif))
                 Text("Turn an EPUB, a text file, or pasted text into an audiobook.\nChoose a voice, find your pace, and take the words with you.")
                     .font(.system(size: 14)).foregroundStyle(.secondary).multilineTextAlignment(.center).lineSpacing(5)
             }
@@ -75,25 +81,81 @@ struct BookVoicedWindow: View {
                 .controlSize(.large).disabled(model.busy || !model.engineReady).accessibilityIdentifier("pasteTextButton")
             }
             Text("or drop an EPUB or .txt file here").font(.caption).foregroundStyle(.tertiary)
-            HStack(spacing: 34) {
-                workflowStep("1", "Inspect your book")
-                workflowStep("2", "Choose your voice")
-                workflowStep("3", "Create & listen")
-            }.padding(.top, 20)
+            automaticShortcut
             Text("EPUB & plain text · English voices · Narration runs on your Mac")
-                .font(.system(size: 11)).foregroundStyle(.tertiary).padding(.top, 12)
+                .font(.system(size: 11)).foregroundStyle(.tertiary)
             if !model.engineReady {
                 Button("Connect Local Engine…") { model.showEngineSetup = true }.disabled(model.busy)
             }
-        }.padding(40)
+        }.padding(26)
     }
 
-    private func workflowStep(_ number: String, _ label: String) -> some View {
-        HStack(spacing: 8) {
-            Text(number).font(.system(size: 11, weight: .medium)).frame(width: 23, height: 23)
-                .background(Theme.accent.opacity(0.09), in: Circle()).foregroundStyle(Theme.accent)
-            Text(label).font(.system(size: 12)).foregroundStyle(.secondary)
-        }
+    private var automaticShortcut: some View {
+        Button { model.showAutomaticNarration = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "tray.and.arrow.down.fill").font(.system(size: 17))
+                    .foregroundStyle(Theme.accent).frame(width: 36, height: 36)
+                    .background(Theme.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Automatic narration").font(.system(size: 12, weight: .semibold))
+                    Text(monitor.configuration.configured ? "Open your watched folder and queue" : "Set up a folder for new text")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }.padding(12).frame(maxWidth: .infinity, alignment: .leading).card()
+        }.buttonStyle(.plain).frame(maxWidth: 450).accessibilityIdentifier("automaticShortcut")
+    }
+}
+
+struct WorkspaceHeader: View {
+    @ObservedObject var model: BookVoicedModel
+    @ObservedObject var monitor: WatchFolderService
+
+    private var statusColor: Color {
+        if monitor.errorMessage != nil { return .orange }
+        return monitor.configuration.enabled ? Theme.controlAccent : .secondary
+    }
+
+    var body: some View {
+        HStack(spacing: 20) {
+            Label("BookVoiced", systemImage: "book.pages")
+                .font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.accent)
+            Picker("Workspace mode", selection: $model.showAutomaticNarration) {
+                Text("Convert a file or text").tag(false)
+                Text("Automatic narration").tag(true)
+            }.pickerStyle(.segmented).labelsHidden().frame(width: 340)
+            Spacer(minLength: 0)
+            VStack(alignment: .trailing, spacing: 5) {
+                Toggle("Monitor folder", isOn: Binding(get: { monitor.configuration.enabled }, set: monitor.setEnabled))
+                    .toggleStyle(.switch).controlSize(.small)
+                    .disabled(!monitor.canEnable && !monitor.configuration.enabled)
+                    .accessibilityIdentifier("monitorFolderToggle")
+                    .help(monitor.canEnable ? "Monitor the text inbox" : "Choose a text inbox and audio folder in Automatic Narration")
+                HStack(spacing: 5) {
+                    Circle().fill(statusColor).frame(width: 7, height: 7).accessibilityHidden(true)
+                    Text(monitor.errorMessage != nil ? "Needs attention" :
+                         (monitor.configuration.enabled ? "Monitoring on" : (monitor.configuration.configured ? "Paused" : "Not set up")))
+                    Text("·")
+                    Text("\(monitor.pendingCount) pending").accessibilityIdentifier("pendingCount")
+                }.font(.caption).foregroundStyle(statusColor)
+            }
+            Button { model.showEngineSetup = true } label: { Image(systemName: "gearshape") }
+                .buttonStyle(.plain).help("Local engine settings").disabled(model.busy)
+                .accessibilityLabel("Local engine settings")
+        }.padding(.horizontal, 24).padding(.top, 20)
+    }
+}
+
+struct WorkspaceModeHeading: View {
+    let title: String
+    let detail: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.system(size: 26, weight: .medium, design: .serif))
+            Text(detail).font(.system(size: 13)).foregroundStyle(.secondary)
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

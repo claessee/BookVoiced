@@ -11,6 +11,7 @@ struct WatchFolderConfiguration: Codable {
     var enabled = false
     var voice = "bm_george"
     var speed = 1.0
+    var coverStyle: FallbackCoverStyle?
     var configured: Bool { inputBookmark != nil && outputBookmark != nil }
 }
 
@@ -23,6 +24,8 @@ struct WatchFolderJob: Codable, Identifiable {
     var outputBookmark: Data
     let voice: String
     let speed: Double
+    var characterCount: Int? = nil
+    var coverStyle: FallbackCoverStyle? = nil
     var createdAt = Date()
     var state: State = .queued
     var message: String?
@@ -50,6 +53,7 @@ final class WatchFolderService: ObservableObject {
     @Published private(set) var jobs: [WatchFolderJob] = []
     @Published private(set) var isProcessing = false
     @Published private(set) var isScanning = false
+    @Published private(set) var lastSuccessfulScan: Date?
     @Published private(set) var status = "Choose an inbox and audio folder to begin."
     @Published var errorMessage: String?
     @Published private(set) var activeJobID: UUID?
@@ -148,7 +152,7 @@ final class WatchFolderService: ObservableObject {
     func setFolder(_ url: URL, input: Bool) throws {
         guard canConfigure else { throw failure("Wait for queued conversions to finish before changing folders.") }
         let bookmark = try FolderBookmarks.create(url)
-        if input { configuration.inputBookmark = bookmark; configuration.inputPath = url.path; observations = [:] }
+        if input { configuration.inputBookmark = bookmark; configuration.inputPath = url.path; observations = [:]; lastSuccessfulScan = nil }
         else {
             configuration.outputBookmark = bookmark; configuration.outputPath = url.path
             // A newly selected output folder also repairs failed publication grants.
@@ -172,6 +176,10 @@ final class WatchFolderService: ObservableObject {
 
     func setVoice(_ voice: String) { configuration.voice = voice; _ = saveOrStop() }
     func setSpeed(_ speed: Double) { configuration.speed = min(max(speed, 0.5), 2); _ = saveOrStop() }
+    func setCoverStyle(_ style: FallbackCoverStyle) {
+        configuration.coverStyle = style == .automatic ? nil : style
+        _ = saveOrStop()
+    }
 
     func refreshLoginStatus() {
         launchAtLogin = SMAppService.mainApp.status == .enabled
@@ -208,7 +216,8 @@ final class WatchFolderService: ObservableObject {
                 let identity = TextFileNames.digest(Data((folder.standardizedFileURL.path + "/" + file.name + "\u{0}" + file.digest).utf8))
                 guard !jobs.contains(where: { $0.identity == identity }) else { continue }
                 let job = WatchFolderJob(identity: identity, sourceName: file.name, sourceDigest: file.digest,
-                                         outputBookmark: outputBookmark, voice: configuration.voice, speed: configuration.speed)
+                                         outputBookmark: outputBookmark, voice: configuration.voice, speed: configuration.speed,
+                                         characterCount: file.characterCount, coverStyle: configuration.coverStyle)
                 let destination = snapshotURL(job)
                 try await Task.detached(priority: .utility) {
                     try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -218,6 +227,7 @@ final class WatchFolderService: ObservableObject {
                 guard saveOrStop() else { return }
             }
             if !scan.notices.isEmpty { errorMessage = scan.notices.joined(separator: "\n") }
+            if scan.notices.isEmpty { lastSuccessfulScan = now }
             if !isProcessing {
                 status = scan.waitingForDownload ? "Waiting for iCloud to download text files…"
                     : pendingCount > 0 ? "\(pendingCount) text file(s) queued."
@@ -264,6 +274,9 @@ final class WatchFolderService: ObservableObject {
                 guard !stopping else { throw failure("Conversion interrupted by quitting.") }
                 guard worker.book != nil, worker.sourceURL == source, worker.errorMessage == nil else {
                     throw failure(worker.errorMessage ?? "The text could not be inspected.")
+                }
+                guard worker.setFallbackCoverStyle(job.coverStyle ?? .automatic) else {
+                    throw failure(worker.errorMessage ?? "The audiobook cover could not be prepared.")
                 }
                 try FileManager.default.createDirectory(at: artifact.deletingLastPathComponent(), withIntermediateDirectories: true)
                 worker.voice = job.voice; worker.speed = job.speed

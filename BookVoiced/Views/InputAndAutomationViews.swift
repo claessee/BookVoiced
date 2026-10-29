@@ -32,6 +32,10 @@ struct BookVoicedMenu: View {
         Divider()
         Toggle("Launch at Login", isOn: Binding(get: { monitor.launchAtLogin }, set: monitor.setLaunchAtLogin))
         if monitor.loginNeedsApproval { Button("Allow in Login Items…", action: SMAppService.openSystemSettingsLoginItems) }
+        if let notices = Bundle.main.resourceURL?.appendingPathComponent("Notices/README.txt"),
+           FileManager.default.fileExists(atPath: notices.path) {
+            Button("Licences and Sources…") { NSWorkspace.shared.open(notices) }
+        }
         Button("Quit BookVoiced") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }
 
@@ -75,25 +79,13 @@ struct AutomaticNarrationView: View {
     @ObservedObject var monitor: WatchFolderService
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 7) {
-                    Text("Automatic narration").font(.system(size: 28, weight: .medium, design: .serif))
-                    Text("Save a text file from any device. Collect a ready-to-listen M4B in your audio folder.")
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Toggle("Monitor folder", isOn: Binding(get: { monitor.configuration.enabled }, set: monitor.setEnabled))
-                    .toggleStyle(.switch).disabled(!monitor.canEnable).accessibilityIdentifier("monitorFolderToggle")
-            }
+        VStack(alignment: .leading, spacing: 16) {
+            WorkspaceModeHeading(title: "Automatic narration", detail: "Save text to your inbox and collect a ready-to-listen audiobook.")
             HStack(alignment: .top, spacing: 18) {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(spacing: 12) {
                     folderRow("Text inbox", path: monitor.configuration.inputPath, input: true)
-                    Divider()
                     folderRow("Audio folder", path: monitor.configuration.outputPath, input: false)
-                    Text("All unprocessed .txt files in the inbox are queued, including files already there when monitoring starts. Changed files create a new version. Originals are kept.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }.padding(20).frame(maxWidth: .infinity, alignment: .leading).card()
+                }.frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading, spacing: 15) {
                     Eyebrow(text: "Automatic narration settings")
                     if !monitor.worker.voices.isEmpty {
@@ -107,6 +99,11 @@ struct AutomaticNarrationView: View {
                         Text(monitor.configuration.speed.formatted(.number.precision(.fractionLength(1))) + "×")
                             .monospacedDigit().frame(width: 40)
                     }
+                    Picker("Cover style", selection: Binding(get: { monitor.configuration.coverStyle ?? .automatic }, set: monitor.setCoverStyle)) {
+                        ForEach(FallbackCoverStyle.allCases) { style in Text(style.title).tag(style) }
+                    }.accessibilityIdentifier("automaticCoverStylePicker")
+                    Text("Applies to new files without a cover.")
+                        .font(.caption).foregroundStyle(.secondary)
                     Text("M4B · English narration · One chapter per text file").font(.caption).foregroundStyle(.secondary)
                     Divider()
                     Toggle("Launch BookVoiced at login", isOn: Binding(get: { monitor.launchAtLogin }, set: monitor.setLaunchAtLogin))
@@ -115,7 +112,7 @@ struct AutomaticNarrationView: View {
                     }
                     Text("Closing this window keeps BookVoiced in the menu bar. The Mac must be awake to begin new conversions; the queue catches up after sleep or relaunch.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }.padding(20).frame(width: 385, alignment: .leading).card()
+                }.padding(20).frame(width: 360, alignment: .leading).card()
             }
             if let error = monitor.errorMessage {
                 HStack(alignment: .top) {
@@ -125,16 +122,36 @@ struct AutomaticNarrationView: View {
                     Button { monitor.errorMessage = nil } label: { Image(systemName: "xmark") }.buttonStyle(.plain)
                 }.padding(14).background(Color.orange.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
             }
-            HStack {
-                if monitor.isProcessing { ProgressView().controlSize(.small) }
-                Text(monitor.isProcessing ? monitor.worker.status : monitor.status).font(.system(size: 12))
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: monitor.isProcessing ? "waveform" : "checkmark.circle")
+                    .foregroundStyle(monitor.configuration.enabled || monitor.isProcessing ? Theme.accent : Color.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    if monitor.isProcessing {
+                        Text(monitor.activeJob?.state == .saving ? "Saving verified audiobook" :
+                             (monitor.worker.busy ? NarrationPhase.label(for: monitor.worker) : "Preparing audiobook"))
+                            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    }
+                    Text(monitor.isProcessing && monitor.activeJob?.state == .saving ? "Saving your verified audiobook…" :
+                         (monitor.isProcessing ? monitor.worker.status : monitor.status)).font(.system(size: 12)).lineLimit(2)
+                    if let lastScan = monitor.lastSuccessfulScan {
+                        HStack(spacing: 4) {
+                            Text("Last successful check:")
+                            Text(lastScan, style: .time)
+                        }.font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
                 Spacer()
                 if monitor.isProcessing {
-                    if let progress = monitor.worker.progress { ProgressView(value: progress).frame(width: 130) }
+                    if monitor.activeJob?.state != .saving, let progress = monitor.worker.progress {
+                        ProgressView(value: progress).tint(Theme.accent).frame(width: 100)
+                    }
+                    else { ProgressView().controlSize(.small) }
                     Button("Cancel Current", action: monitor.cancelActive)
                         .disabled(!monitor.worker.busy || monitor.worker.operation == .saving || monitor.worker.operation == .cancelling)
                 }
-                Text("\(monitor.pendingCount) pending · \(monitor.failedCount) need attention").font(.caption).foregroundStyle(.secondary)
+                if monitor.failedCount > 0 {
+                    Text("\(monitor.failedCount) need attention").font(.caption).foregroundStyle(.orange)
+                }
             }
             history.card()
         }.padding(24).onAppear { monitor.refreshLoginStatus() }
@@ -145,9 +162,7 @@ struct AutomaticNarrationView: View {
             HStack { Eyebrow(text: "Queue & history"); Spacer(); Text("\(monitor.jobs.count) files").font(.caption).foregroundStyle(.secondary) }.padding(16)
             Divider()
             if monitor.jobs.isEmpty {
-                ContentUnavailableView("Your listening inbox", systemImage: "tray",
-                                       description: Text("Choose your folders, enable monitoring, then save a .txt file into the inbox."))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                emptyHistory
             } else {
                 List(monitor.jobs.reversed()) { job in
                     HStack(alignment: .top, spacing: 12) {
@@ -157,30 +172,71 @@ struct AutomaticNarrationView: View {
                             Text(job.sourceName).fontWeight(.medium)
                             Text(job.message ?? job.completedPath ?? "\(job.voice) · \(job.speed.formatted())×")
                                 .font(.caption).foregroundStyle(.secondary).lineLimit(3).textSelection(.enabled)
+                            if let characters = job.characterCount {
+                                ListeningEstimate(characters: characters, speed: job.speed)
+                            }
                         }
                         Spacer()
                         Text(job.state.rawValue.capitalized).font(.caption).foregroundStyle(.secondary)
                         if job.state == .failed { Button("Retry") { monitor.retry(job.id) } }
                         if job.state == .completed { Button("Show in Finder") { monitor.reveal(job) } }
-                    }.padding(.vertical, 7)
+                    }.padding(.vertical, 10)
                 }.listStyle(.plain).scrollContentBackground(.hidden)
             }
         }.frame(maxHeight: .infinity)
     }
 
+    private var emptyHistory: some View {
+        VStack(spacing: 10) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 22).fill(Theme.accent.opacity(0.08)).frame(width: 142, height: 94)
+                Image(systemName: "tray.full.fill").font(.system(size: 48, weight: .light)).foregroundStyle(Theme.accent.opacity(0.8))
+                Image(systemName: "waveform").font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(Theme.surface).offset(y: 6)
+            }.padding(.bottom, 2).accessibilityHidden(true)
+            Text(monitor.configuration.enabled ? "Your listening inbox is ready" : "Make space for your next listen")
+                .font(.system(size: 18, weight: .semibold))
+            Text(monitor.configuration.enabled ? "Save a .txt file into your inbox to start converting." : "Choose your folders and turn on monitoring to create audiobooks automatically.")
+                .font(.system(size: 12)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .frame(maxWidth: 420)
+            if monitor.configuration.inputPath.isEmpty {
+                Button("Choose Text Inbox…") { monitor.chooseFolder(input: true) }.disabled(!monitor.canConfigure)
+            } else if monitor.configuration.outputPath.isEmpty {
+                Button("Choose Audio Folder…") { monitor.chooseFolder(input: false) }.disabled(!monitor.canConfigure)
+            } else if !monitor.configuration.enabled {
+                Button("Start Monitoring") { monitor.setEnabled(true) }.disabled(!monitor.canEnable)
+            } else {
+                Button("Open Text Inbox") { monitor.revealFolder(input: true) }
+            }
+        }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     private func folderRow(_ title: String, path: String, input: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack {
-                Label(title, systemImage: input ? "tray.and.arrow.down" : "headphones").fontWeight(.medium)
-                Spacer()
-                Button("Choose…") { monitor.chooseFolder(input: input) }.disabled(!monitor.canConfigure)
+        HStack(spacing: 16) {
+            Image(systemName: input ? "tray.and.arrow.down.fill" : "folder.fill")
+                .font(.system(size: 27, weight: .medium)).foregroundStyle(Theme.accent)
+                .frame(width: 56, height: 56).background(Theme.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(title).font(.system(size: 16, weight: .semibold))
+                    Text(path.isEmpty ? "Not connected" : (input && monitor.configuration.enabled ? "Monitoring" : "Connected"))
+                        .font(.system(size: 10, weight: .medium)).foregroundStyle(path.isEmpty ? Color.secondary : Theme.accent)
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(Theme.accent.opacity(path.isEmpty ? 0.04 : 0.10), in: Capsule())
+                }
+                if path.isEmpty {
+                    Text(input ? "Choose where text files arrive" : "Choose where audiobooks are saved")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Button { monitor.revealFolder(input: input) } label: {
+                        Text(path).font(.caption).lineLimit(2).multilineTextAlignment(.leading)
+                    }.buttonStyle(.plain).foregroundStyle(.secondary).help(path)
+                }
             }
-            if path.isEmpty { Text("No folder selected").font(.caption).foregroundStyle(.secondary) }
-            else {
-                Button { monitor.revealFolder(input: input) } label: {
-                    Text(path).font(.caption).lineLimit(2).multilineTextAlignment(.leading)
-                }.buttonStyle(.plain).foregroundStyle(.secondary).help(path)
-            }
-        }
+            Spacer(minLength: 4)
+            Button(path.isEmpty ? "Choose…" : "Change…") { monitor.chooseFolder(input: input) }
+                .disabled(!monitor.canConfigure)
+        }.padding(16).frame(maxWidth: .infinity, minHeight: 104, alignment: .leading).card()
     }
 }

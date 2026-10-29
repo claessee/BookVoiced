@@ -1,40 +1,80 @@
-# BookVoiced distribution
+# Free GitHub release of BookVoiced
 
-Claes will perform distribution signing and notarization. The scripts and account setup below are a handoff for those steps.
+Decision: 25 October 2026. Distribute free through GitHub Releases, preserving the existing application and dependencies. Apple Silicon, macOS 15.6 or later. The repository stays private until Claes approves a public destination.
 
-BookVoiced targets macOS 15.6 or later on Apple Silicon. Its drag-to-Applications installer needs no administrator account, Python installation, Homebrew, or online narration service. macOS still presents its standard first-open and protected-folder permission prompts where applicable.
+## Responsibilities
 
-## Developer ID setup
+| Owner | Work |
+| --- | --- |
+| Codex independently | Collect dependency licences and matching sources; prepare app, source archives, notices, checksums and release notes locally; configure and test build, signing, packaging and verification scripts. |
+| Claes with ChatGPT | Confirm Developer Program membership/team; create/import Developer ID Application certificate and private key; configure Xcode and notarization credentials in Keychain; perform clean-Mac and listening acceptance. |
+| Claes, explicit approval | Authorize the specific Apple upload; approve final assets, public location and publication. |
 
-The current keychain contains Apple Development identities, but no Developer ID Application identity was found on 2026-09-30. Development certificates cannot replace Developer ID for distribution outside the App Store.
+Preparation commands do not publish, change visibility, grant a licence or submit to Apple. Signing contacts Apple's timestamp service but does not upload the app for notarization.
 
-1. In Xcode, open **Settings → Accounts**, select the enrolled Apple Developer team, then **Manage Certificates**. Create a **Developer ID Application** certificate. If your role cannot create it, the team’s Account Holder must create it. An existing certificate can also be imported with its private key into the login keychain.
-2. In your own Terminal, run `security find-identity -v -p codesigning` and copy the exact `Developer ID Application: …` identity.
-3. Store notarization credentials interactively:
+## 1. Prepare locally
+
+With the existing portable runtime and frozen engine prepared:
+
+```sh
+scripts/release.sh prepare
+```
+
+Creates a unique candidate directory under `dist/`: app, private test DMG, separate app/converter/dependency source archives, notices, SHA256SUMS, manifest and draft release notes. Reuses the prepared engine; no dependency reinstall or runtime rebuild. Previous installers remain. PREPARATION.json records pending gates. Source archives are local preparation copies; public distribution remains unapproved.
+
+If starting without a runtime, run `scripts/prepare-portable.sh`, `scripts/build-native-libraries.sh`, and `scripts/build-engine.sh` once. These build the existing pinned dependencies. The converter remains external and its generated source archive stays ignored. See [SOURCE-REBUILD.md](SOURCE-REBUILD.md) and [COMPLIANCE.md](COMPLIANCE.md).
+
+## 2. Apple account setup — Claes with ChatGPT
+
+1. Sign in to the Apple Developer Program account. Confirm active membership, agreements and team. The Account Holder can create a local Developer ID certificate.
+2. **Xcode → Settings → Accounts → select team → Manage Certificates → + → Developer ID Application**. This drag-to-Applications DMG does not need a Developer ID Installer certificate (that is for PKGs).
+3. If Xcode cannot create it, use [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources/certificates/list): create a CSR in Keychain Access on this Mac, choose Developer ID Application, upload the CSR, download and double-click the `.cer`. In Keychain Access → My Certificates, expand the certificate and confirm its private key exists. Reusing another Mac's identity requires its private key too, normally a securely transferred password-protected `.p12`. Keep private keys and passwords out of chat, Git and release assets.
+4. Open Xcode once, accept required components/agreements, then check:
+
+   ```sh
+   xcodebuild -version
+   xcode-select -p
+   xcrun --find notarytool
+   security find-identity -v -p codesigning
+   ```
+
+   Select Xcode in **Settings → Locations → Command Line Tools** if necessary, or `sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer`. Copy the exact `Developer ID Application: … (TEAMID)` identity. Normal Run/Test keeps its development configuration; release tooling explicitly re-signs a separate candidate. The app's current sandbox/file-selection entitlements do not require an App Store profile.
+5. At [account.apple.com](https://account.apple.com), under Sign-In and Security, generate an app-specific password using an account with two-factor authentication and access to the selected Developer team. In your own Terminal:
 
    ```sh
    xcrun notarytool store-credentials BookVoiced-notary
    ```
 
-   This prompts for the Apple ID, team ID, and app-specific password and saves them in Keychain. Do not place the password in this repository or in chat. API-key notarization is also supported by notarytool if that is your preferred account setup.
-4. Set the two nonsecret environment values and run the release:
+   Enter the Apple Account email, the **10-character Developer Team ID** from developer.apple.com/account, and app-specific password when prompted. It validates authentication and saves the profile in Keychain; it does not submit an app. The Team ID is not an App Store Connect issuer ID. An existing API-key Keychain profile also works, but creating an API key is unnecessary here.
 
-   ```sh
-   export BOOKVOICED_SIGNING_IDENTITY='the exact Developer ID Application identity from step 2'
-   export BOOKVOICED_NOTARY_PROFILE=BookVoiced-notary
-   scripts/release.sh
-   ```
+On 25 October 2026, Xcode 27.1 was selected; normal keychain access showed two Apple Development identities and no Developer ID Application identity. Recheck after setup. Restricted-shell results alone are unreliable.
 
-The script builds the portable engine and app, audits every native binary, signs libraries and helpers before the main app with hardened runtime and a secure timestamp, notarizes the app, staples its ticket, builds and signs the DMG, notarizes and staples the DMG, then runs Gatekeeper checks. It stops on any failure. Output has a unique filename and SHA-256 sidecar in `dist/`; existing installers are retained.
+## 3. Sign locally
 
-[Apple: Developer ID certificates](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/) · [Apple: notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)
+```sh
+export BOOKVOICED_SIGNING_IDENTITY='Developer ID Application: exact name (TEAMID)'
+scripts/release.sh sign /absolute/path/to/dist/candidate
+```
 
-## Source and notices
+Signs every Mach-O library/extension/tool, then framework/helper bundles, then the app, using one identity, hardened runtime and secure timestamps. Preserves App Sandbox and helper inheritance; verifies nested signatures and rejects debug entitlements. No `--deep` signing. Builds a signed DMG without uploading it.
 
-EbookLib is AGPL and phonemizer/eSpeak are GPL. Public packaging requires an explicit choice to distribute the converter source under compatible terms. `scripts/release.sh` requires `Distribution/Notices/ENGINE-LICENSE.txt`; `scripts/prepare-notices.sh` creates it only when the owner’s approval is recorded in `Distribution/engine-license-approval.md`.
+## 4. Licence approval
 
-The dependency notices and corresponding speech and FFmpeg sources are included with the installer. Native rebuilding uses `scripts/build-native-libraries.sh`; the only eSpeak changes are a larger `N_PATH_HOME` and disabling the unused automatic Sonic download. libsndfile’s optional external codecs are disabled. The Swift UI’s source licensing is a separate decision; these scripts do not assign it an open-source license.
+Claes approved **AGPL-3.0-or-later for the original app, converter and integration code** on 29 October 2026. Retain dependency licences and regenerate the matching source assets for each release.
 
-## Final acceptance on another Mac
+## 5. Notarize — only after approval of the specific upload
 
-Run the signed installer on an Apple Silicon Mac running macOS 15.6, with no Python or Homebrew installed and networking disabled. Open an EPUB, preview a voice, convert it with chapters and a cover, cancel/resume a conversion, and confirm the saved M4B plays. Local build and binary audits cannot substitute for this OS-specific check.
+```sh
+export BOOKVOICED_NOTARY_PROFILE=BookVoiced-notary
+scripts/release.sh notarize /absolute/path/to/dist/candidate --submit-to-apple
+```
+
+The extra flag is an operational gate, not a substitute for Claes's approval. Uploads an app ZIP, saves JSON results and full notary logs, requires **Accepted**, staples/validates the app, recreates/signs the DMG, notarizes/staples/validates it, and runs Gatekeeper checks. ZIPs cannot be stapled. Review all notary warnings. Failed submissions stop the script. No GitHub upload is automated.
+
+## 6. Final acceptance and publication approval
+
+Complete [ACCEPTANCE.md](ACCEPTANCE.md) on the exact signed candidate. Test another Apple Silicon Mac, ideally macOS 15.6, without Python/Homebrew and offline. Download via a browser so Gatekeeper sees quarantine; install and open normally. Do not disable Gatekeeper or strip quarantine to claim acceptance. Verify manual and watched-folder work, chapters/artwork, cancellation/recovery and actual M4B listening/player import.
+
+After all gates, publish the notarized DMG, app source, converter source, dependency sources/notices and SHA256SUMS **together on the same GitHub Release**, with clear free source links. GitHub's automatic repository ZIP omits the external converter and collected dependencies. Keep version-matched assets available; a floating branch is insufficient. Check asset size limits before upload. Public downloads from a private repository are unavailable to unauthenticated users: Claes must approve a public repository or a separate public distribution repository.
+
+[Apple: Developer ID certificates](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/) · [Apple: custom notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)
