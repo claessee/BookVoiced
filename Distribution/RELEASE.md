@@ -2,6 +2,36 @@
 
 Decision: 25 October 2026. Distribute free through GitHub Releases, preserving the existing application and dependencies. Apple Silicon, macOS 15.6 or later. The repository stays private until Claes approves a public destination.
 
+## Current handoff — 29 October 2026
+
+The working release candidate is
+`dist/BookVoiced-20261029-175901-prepare.X3R3U7/`. Its current installer is
+`BookVoiced-arm64-signed-sign.H4k6wP.dmg`. The app and installer are Developer ID
+signed; the app has not been uploaded to Apple for notarization. The `BookVoiced-notary`
+Keychain profile was previously reported configured. The original app, integration
+code and separate converter are licensed AGPL-3.0-or-later, as Claes approved.
+
+The signed installer's app contains the final legal notice and licence/attribution
+files. Claes confirmed that **Licences and Sources** opens the bundled README.txt.
+The app-source snapshot matched the working source when prepared. The text-input
+checks passed, and the native suite ran 21 tests with one expected skip and no
+failures. Commit `aacfc8f` was pushed to private GitHub `main`. Matching converter
+and dependency source archives remain local release assets; the app repository
+does not back up the separate converter project.
+
+Claes identifies two remaining steps before proceeding to release:
+
+1. Authorize the specific Apple notarization upload; then submit, staple and verify
+   the exact candidate as described below. No upload is authorized by this handoff.
+2. Test the app a couple of times until satisfied it works, including actual
+   narration and listening. Record what was tested; another-Mac, offline and phone
+   playback acceptance have not yet been established.
+
+The repository remains private. Publishing the notarized installer and matching
+source assets and changing repository visibility are separate actions that have not
+been approved or performed. The intended public destination, once approved, is
+`https://github.com/claessee/BookVoiced/releases`.
+
 ## Responsibilities
 
 | Owner | Work |
