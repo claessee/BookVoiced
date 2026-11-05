@@ -3,6 +3,14 @@ import Darwin
 @testable import BookVoiced
 
 final class ConverterSessionTests: XCTestCase {
+    func testReleaseVersionComparison() throws {
+        XCTAssertGreaterThan(try XCTUnwrap(ReleaseVersion("v1.10.0")), try XCTUnwrap(ReleaseVersion("1.9.9")))
+        XCTAssertEqual(ReleaseVersion("1.0"), ReleaseVersion("v1.0.0"))
+        XCTAssertLessThan(try XCTUnwrap(ReleaseVersion("0.9.9")), try XCTUnwrap(ReleaseVersion("1.0.0")))
+        XCTAssertNil(ReleaseVersion("v1.0.0-beta"))
+        XCTAssertNil(ReleaseVersion("not-a-version"))
+    }
+
     func testTypedInspectionKeepsSectionTextAndCover() throws {
         let data = Data(#"{"event":"inspection","title":"Book","author":"Author","language":"en","character_count":7,"cover_base64":"Y292ZXI=","chapters":[{"index":1,"title":"One","title_source":"table of contents","char_count":7,"text":"Å book","href":"one.xhtml"}]}"#.utf8)
         let event = try ConverterEvent.decode(data)

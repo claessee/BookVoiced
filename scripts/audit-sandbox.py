@@ -9,6 +9,7 @@ app = Path(sys.argv[1]).resolve()
 development = '--development' in sys.argv[2:]
 expected_app = {
     'com.apple.security.app-sandbox': True,
+    'com.apple.security.network.client': True,
     'com.apple.security.files.user-selected.read-write': True,
     'com.apple.security.files.bookmarks.app-scope': True,
 }

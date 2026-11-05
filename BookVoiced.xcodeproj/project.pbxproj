@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B00100000000000000000001 /* UpdateChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00100000000000000000002 /* UpdateChecker.swift */; };
 		0F79396F25D2F12388C2DD20 /* ConverterEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23CDD82B028D4957603BBC88 /* ConverterEvent.swift */; };
 		125EC244BEC2E1603D68D0F0 /* TextFileSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0BC7D673AE8EE3B446711D3 /* TextFileSupport.swift */; };
 		261041ECFCA7635832EE1EDA /* BookVoicedModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D129050A46C20F3A15BECFAA /* BookVoicedModel.swift */; };
@@ -39,6 +40,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		B00100000000000000000002 /* UpdateChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateChecker.swift; sourceTree = "<group>"; };
 		0422607B5AB4A6D0BCEA324A /* ConverterSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConverterSession.swift; sourceTree = "<group>"; };
 		23CDD82B028D4957603BBC88 /* ConverterEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConverterEvent.swift; sourceTree = "<group>"; };
 		291C6FAB3C3AD7963FED4F7C /* WatchFolderService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchFolderService.swift; sourceTree = "<group>"; };
@@ -147,6 +149,7 @@
 			isa = PBXGroup;
 			children = (
 				AB46E30992244F96A7A9A102 /* AudiobookArtwork.swift */,
+				B00100000000000000000002 /* UpdateChecker.swift */,
 				291C6FAB3C3AD7963FED4F7C /* WatchFolderService.swift */,
 				E0BC7D673AE8EE3B446711D3 /* TextFileSupport.swift */,
 				0422607B5AB4A6D0BCEA324A /* ConverterSession.swift */,
@@ -293,6 +296,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				AB46E30992244F96A7A9A101 /* AudiobookArtwork.swift in Sources */,
+				B00100000000000000000001 /* UpdateChecker.swift in Sources */,
 				8838B85B0E37910D8159C577 /* BookVoicedApp.swift in Sources */,
 				261041ECFCA7635832EE1EDA /* BookVoicedModel.swift in Sources */,
 				7D9E3216E654175E9200D3F9 /* InputAndAutomationViews.swift in Sources */,

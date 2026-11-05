@@ -5,6 +5,7 @@ import SwiftUI
 struct BookVoicedMenu: View {
     @ObservedObject var model: BookVoicedModel
     @ObservedObject var monitor: WatchFolderService
+    @ObservedObject var updater: UpdateChecker
     let showWorkspace: (Bool) -> Void
 
     var body: some View {
@@ -32,6 +33,8 @@ struct BookVoicedMenu: View {
         Divider()
         Toggle("Launch at Login", isOn: Binding(get: { monitor.launchAtLogin }, set: monitor.setLaunchAtLogin))
         if monitor.loginNeedsApproval { Button("Allow in Login Items…", action: SMAppService.openSystemSettingsLoginItems) }
+        Button(updater.checking ? "Checking for Updates…" : "Check for Updates…") { updater.check(manual: true) }
+            .disabled(updater.checking)
         if let notices = Bundle.main.resourceURL?.appendingPathComponent("Notices/README.txt"),
            FileManager.default.fileExists(atPath: notices.path) {
             Button("Licences and Sources…") { NSWorkspace.shared.open(notices) }

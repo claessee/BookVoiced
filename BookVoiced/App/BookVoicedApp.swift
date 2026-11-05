@@ -6,7 +6,7 @@ struct BookVoicedApp: App {
     @NSApplicationDelegateAdaptor(BookVoicedDelegate.self) private var delegate
     var body: some Scene {
         MenuBarExtra("BookVoiced", systemImage: "book.pages") {
-            BookVoicedMenu(model: delegate.model, monitor: delegate.monitor, showWorkspace: delegate.showWindow)
+            BookVoicedMenu(model: delegate.model, monitor: delegate.monitor, updater: delegate.updater, showWorkspace: delegate.showWindow)
         }
         .commands {
             BookVoicedCommands(model: delegate.model, showWorkspace: delegate.showWindow)
@@ -32,15 +32,14 @@ struct BookVoicedCommands: Commands {
 final class BookVoicedDelegate: NSObject, NSApplicationDelegate {
     let model = BookVoicedModel()
     lazy var monitor = WatchFolderService(manual: model)
+    let updater = UpdateChecker()
     private var workspaceWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         monitor.start()
-        if !UserDefaults.standard.bool(forKey: "hasPresentedWorkspace") {
-            showWindow(false)
-            UserDefaults.standard.set(true, forKey: "hasPresentedWorkspace")
-        }
+        showWindow(false)
+        updater.start()
     }
 
     func showWindow(_ automatic: Bool) {

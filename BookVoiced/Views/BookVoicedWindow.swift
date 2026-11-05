@@ -84,6 +84,8 @@ struct BookVoicedWindow: View {
             automaticShortcut
             Text("EPUB & plain text · English voices · Narration runs on your Mac")
                 .font(.system(size: 11)).foregroundStyle(.tertiary)
+            Text("Close this window to keep BookVoiced running in the menu bar.")
+                .font(.caption).foregroundStyle(.secondary)
             if !model.engineReady {
                 Button("Connect Local Engine…") { model.showEngineSetup = true }.disabled(model.busy)
             }
