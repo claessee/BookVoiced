@@ -71,7 +71,7 @@ final class WatchFolderService: ObservableObject {
 
     var pendingCount: Int { jobs.filter { [.queued, .converting, .saving].contains($0.state) }.count }
     var failedCount: Int { jobs.filter { $0.state == .failed }.count }
-    var canConfigure: Bool { storageHealthy && !isProcessing && !isScanning && pendingCount == 0 }
+    var canConfigure: Bool { storageHealthy && !isProcessing && !isScanning }
     var canEnable: Bool { configuration.configured && storageHealthy }
     var activeJob: WatchFolderJob? { jobs.first { $0.id == activeJobID } }
     var menuStatus: String {
@@ -149,13 +149,13 @@ final class WatchFolderService: ObservableObject {
     }
 
     func setFolder(_ url: URL, input: Bool) throws {
-        guard canConfigure else { throw failure("Wait for queued conversions to finish before changing folders.") }
+        guard canConfigure else { throw failure("Wait for the current scan or conversion to finish before changing folders.") }
         let bookmark = try FolderBookmarks.create(url)
         if input { configuration.inputBookmark = bookmark; configuration.inputPath = url.path; observations = [:]; lastSuccessfulScan = nil }
         else {
             configuration.outputBookmark = bookmark; configuration.outputPath = url.path
-            // A newly selected output folder also repairs failed publication grants.
-            for index in jobs.indices where jobs[index].state == .failed {
+            // Repair grants for queued work and failed publications.
+            for index in jobs.indices where jobs[index].state == .queued || jobs[index].state == .failed {
                 jobs[index].outputBookmark = bookmark
                 jobs[index].plannedOutputName = nil
             }

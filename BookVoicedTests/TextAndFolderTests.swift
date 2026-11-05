@@ -117,6 +117,55 @@ final class TextAndFolderTests: XCTestCase {
         XCTAssertEqual(restored.jobs.count, 2, "Relaunch must not duplicate an already queued source version")
     }
 
+    @MainActor
+    func testRenewFolderGrantsWithPausedQueuedSnapshots() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let inbox = root.appendingPathComponent("Inbox"), output = root.appendingPathComponent("Audio")
+        try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let manual = BookVoicedModel(autoConnect: false, savePreferences: false)
+        let monitor = WatchFolderService(manual: manual, dataRoot: root, connectWorker: false)
+        try monitor.setFolder(inbox, input: true)
+        try monitor.setFolder(output, input: false)
+        monitor.setEnabled(true)
+        try Data("Saved snapshot".utf8).write(to: inbox.appendingPathComponent("Note.txt"))
+        let now = Date()
+        await monitor.scanOnce(now: now)
+        await monitor.scanOnce(now: now.addingTimeInterval(4))
+        monitor.setEnabled(false)
+        let job = try XCTUnwrap(monitor.jobs.first)
+        let snapshot = monitor.root.appendingPathComponent("Sources/\(job.id.uuidString)/Note.txt")
+
+        // Model expired grants in persisted state without relying on macOS bookmark expiry timing.
+        let stateURL = monitor.root.appendingPathComponent("state.json")
+        let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
+        var state = try decoder.decode(WatchFolderState.self, from: Data(contentsOf: stateURL))
+        let expiredGrant = Data("expired bookmark".utf8)
+        state.configuration.inputBookmark = expiredGrant
+        state.configuration.outputBookmark = expiredGrant
+        state.jobs[0].outputBookmark = expiredGrant
+        let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(state).write(to: stateURL, options: .atomic)
+
+        let restored = WatchFolderService(manual: manual, dataRoot: root, connectWorker: false)
+        XCTAssertTrue(restored.canConfigure)
+        try restored.setFolder(inbox, input: true)
+        try restored.setFolder(output, input: false)
+        let renewed = try XCTUnwrap(restored.configuration.outputBookmark)
+        XCTAssertNotEqual(renewed, expiredGrant)
+        XCTAssertEqual(restored.jobs.first?.outputBookmark, renewed)
+        XCTAssertEqual(restored.jobs.first?.identity, job.identity)
+        XCTAssertEqual(try String(contentsOf: snapshot, encoding: .utf8), "Saved snapshot")
+        _ = try FolderBookmarks.resolve(renewed)
+        let reloaded = WatchFolderService(manual: manual, dataRoot: root, connectWorker: false)
+        XCTAssertEqual(reloaded.jobs.first?.outputBookmark, renewed)
+        reloaded.setEnabled(true)
+        await reloaded.scanOnce(now: now.addingTimeInterval(8))
+        await reloaded.scanOnce(now: now.addingTimeInterval(12))
+        XCTAssertEqual(reloaded.jobs.count, 1)
+    }
+
     func testListeningEstimatesAndOlderQueueRecords() throws {
         XCTAssertEqual(NarrationEstimate.label(characters: 900, speed: 1), "1 min")
         XCTAssertEqual(NarrationEstimate.label(characters: 2700, speed: 1.5), "2 min")
