@@ -103,6 +103,8 @@ The extra flag is an operational gate, not a substitute for Claes's approval. Up
 
 ## 6. Final acceptance and publication approval
 
+Use a numeric GitHub release tag such as `v1.0.0` that matches the app's marketing version. The in-app update check reads the latest public release and compares numeric versions; prerelease tags are not supported. The repository and a release must be public for unauthenticated checks to work.
+
 Complete [ACCEPTANCE.md](ACCEPTANCE.md) on the exact signed candidate. Test another Apple Silicon Mac, ideally macOS 15.6, without Python/Homebrew and offline. Download via a browser so Gatekeeper sees quarantine; install and open normally. Do not disable Gatekeeper or strip quarantine to claim acceptance. Verify manual and watched-folder work, chapters/artwork, cancellation/recovery and actual M4B listening/player import.
 
 After all gates, publish the notarized DMG, app source, converter source, dependency sources/notices and SHA256SUMS **together on the same GitHub Release**, with clear free source links. GitHub's automatic repository ZIP omits the external converter and collected dependencies. Keep version-matched assets available; a floating branch is insufficient. Check asset size limits before upload. Public downloads from a private repository are unavailable to unauthenticated users: Claes must approve a public repository or a separate public distribution repository.

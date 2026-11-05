@@ -42,7 +42,7 @@ The inspection preview shows the artwork that will be embedded. Creating a cover
 
 Narration is performed on the Mac. The packaged app does not require a narration account, API key, cloud speech service, Python installation, or Homebrew installation on the destination machine. Build preparation downloads its runtime and model dependencies; the prepared narration runtime can work offline. If the user selects iCloud folders, Apple's normal file synchronization still applies.
 
-The app uses macOS App Sandbox and native file/folder selection. It copies selected inputs into its container, performs conversion there, and publishes only verified output through the selected destination grant. It does not require broad filesystem or network exceptions.
+The app uses macOS App Sandbox and native file/folder selection. It copies selected inputs into its container, performs conversion there, and publishes only verified output through the selected destination grant. It has outgoing network access for GitHub update checks; narration remains local.
 
 Long conversions report progress and can be cancelled. Verified speech chunks support resuming a matching conversion. Manual and background narration share one serial lane, while inspection remains available during background work. An active conversion prevents idle system sleep; queued work catches up after sleep or relaunch.
 
