@@ -9,6 +9,11 @@ final class ConverterSession: @unchecked Sendable {
     private var cancelled = false
     private var ended = false
 
+    var processID: Int32? {
+        lock.lock(); defer { lock.unlock() }
+        return process?.processIdentifier
+    }
+
     func start(_ specification: LaunchSpecification,
                onEvent: @escaping @Sendable (ConverterEvent) -> Void,
                onFinish: @escaping @Sendable (ProcessResult) -> Void) {
@@ -109,6 +114,14 @@ final class ConverterSession: @unchecked Sendable {
         signal(child, SIGINT)
         DispatchQueue.global().asyncAfter(deadline: .now() + 8) { [self] in signalIfActive(child, SIGTERM) }
         DispatchQueue.global().asyncAfter(deadline: .now() + 12) { [self] in signalIfActive(child, SIGKILL) }
+    }
+
+    func forceStop() {
+        lock.lock()
+        cancelled = true
+        let child = process
+        lock.unlock()
+        if let child { signal(child, SIGKILL) }
     }
 
     private func signalIfActive(_ child: Process, _ value: Int32) {

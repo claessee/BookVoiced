@@ -40,7 +40,6 @@ final class BookVoicedModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
     private var previewURL: URL?
     private var pendingBook: URL?
     private var terminalEvent: ConverterEvent?
-    private var closeAfterCancel = false
     private var importedBookURL: URL?
     private var fallbackCoverURL: URL?
     private var pendingBookAccess: DocumentAccess?
@@ -387,6 +386,10 @@ final class BookVoicedModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
         session?.cancel()
     }
 
+    var helperProcessID: Int32? { session?.processID }
+
+    func forceStop() { session?.forceStop() }
+
     func requestQuit() -> Bool {
         guard busy else { stopPreview(); return true }
         if operation == .saving {
@@ -400,8 +403,7 @@ final class BookVoicedModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
         alert.messageText = "Stop this task and quit BookVoiced?"
         alert.informativeText = "Completed speech chunks are kept for a matching conversion to resume."
         alert.addButton(withTitle: "Stop and Quit"); alert.addButton(withTitle: "Keep Working")
-        if alert.runModal() == .alertFirstButtonReturn { closeAfterCancel = true; cancel() }
-        return false
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     @discardableResult
@@ -440,7 +442,6 @@ final class BookVoicedModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
                         self.status = "Cancelled. Saved speech chunks will be reused with the same book, voice, and speed."
                     }
                     finish(result)
-                    if self.closeAfterCancel { self.stopPreview(); NSApp.reply(toApplicationShouldTerminate: true) }
                 }
             })
         } catch {

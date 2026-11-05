@@ -84,21 +84,37 @@ final class BookVoicedDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if model.busy {
-            if model.requestQuit() { monitor.stop(); return .terminateNow }
-            if model.operation == .cancelling { monitor.stop(); return .terminateLater }
-            return .terminateCancel
-        }
-        if monitor.isProcessing {
+            guard model.requestQuit() else { return .terminateCancel }
+        } else if monitor.isProcessing {
             let alert = NSAlert()
             alert.messageText = "Stop automatic narration and quit?"
             alert.informativeText = "The queue and completed speech chunks are kept. Unfinished work resumes the next time BookVoiced runs."
             alert.addButton(withTitle: "Stop and Quit"); alert.addButton(withTitle: "Keep Running")
             guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
-            Task { await monitor.stopForQuit(); NSApp.reply(toApplicationShouldTerminate: true) }
-            return .terminateLater
         }
-        monitor.stop(); model.stopPreview()
-        return .terminateNow
+        Task {
+            let stopped = await Self.stopForQuit(model: model, monitor: monitor)
+            sender.reply(toApplicationShouldTerminate: stopped)
+        }
+        return .terminateLater
     }
+
+    static func stopForQuit(model: BookVoicedModel, monitor: WatchFolderService) async -> Bool {
+        monitor.stopForQuit()
+        model.stopPreview()
+        model.cancel()
+        let deadline = ContinuousClock.now + .seconds(5)
+        let escalation = ContinuousClock.now + .seconds(2)
+        while model.busy || monitor.isProcessing || monitor.worker.busy {
+            if ContinuousClock.now >= escalation {
+                model.forceStop()
+                monitor.worker.forceStop()
+            }
+            if ContinuousClock.now >= deadline { return false }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return true
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }

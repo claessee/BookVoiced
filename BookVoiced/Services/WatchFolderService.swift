@@ -130,10 +130,9 @@ final class WatchFolderService: ObservableObject {
         wakeObserver = nil
     }
 
-    func stopForQuit() async {
+    func stopForQuit() {
         stop()
         worker.cancel()
-        while isProcessing { try? await Task.sleep(for: .milliseconds(100)) }
     }
 
     func chooseFolder(input: Bool) {
@@ -269,6 +268,7 @@ final class WatchFolderService: ObservableObject {
                 guard snapshotDigest == job.sourceDigest else { throw failure("The saved input changed. The source file has been preserved; add a new copy to the inbox.") }
                 update(job.id) { $0.state = .converting; $0.message = nil; $0.verifiedDigest = nil }
                 try persist()
+                guard !stopping else { throw failure("Conversion interrupted by quitting.") }
                 worker.openBook(source)
                 await waitForWorker()
                 guard !stopping else { throw failure("Conversion interrupted by quitting.") }
@@ -289,6 +289,7 @@ final class WatchFolderService: ObservableObject {
                 update(job.id) { $0.verifiedDigest = verifiedDigest }
                 try persist()
             }
+            guard !stopping else { throw failure("Conversion interrupted by quitting.") }
             guard let verifiedDigest else { throw failure("The completed audio could not be verified.") }
             update(job.id) { $0.state = .saving }
             try persist()

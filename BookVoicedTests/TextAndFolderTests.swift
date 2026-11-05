@@ -221,6 +221,47 @@ final class TextAndFolderTests: XCTestCase {
     }
 
     @MainActor
+    func testQuitStopsAutomaticConversionAndForegroundInspection() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let inbox = root.appendingPathComponent("Inbox"), output = root.appendingPathComponent("Audio")
+        try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let source = inbox.appendingPathComponent("Long.txt")
+        try String(repeating: "A long sentence for automatic narration. ", count: 2000).write(to: source, atomically: true, encoding: .utf8)
+        let foreground = root.appendingPathComponent("Inspection.txt")
+        try String(repeating: "Foreground inspection text. ", count: 10000).write(to: foreground, atomically: true, encoding: .utf8)
+        let manual = BookVoicedModel(root: root, savePreferences: false)
+        let monitor = WatchFolderService(manual: manual, dataRoot: root)
+        try await idle(manual, seconds: 30)
+        try await idle(monitor.worker, seconds: 30)
+        try monitor.setFolder(inbox, input: true)
+        try monitor.setFolder(output, input: false)
+        monitor.setEnabled(true)
+        let now = Date()
+        await monitor.scanOnce(now: now)
+        await monitor.scanOnce(now: now.addingTimeInterval(4))
+        let conversion = Task { await monitor.processNextIfPossible() }
+        let deadline = Date().addingTimeInterval(30)
+        while (monitor.worker.operation != .converting || monitor.worker.helperProcessID == nil) && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let automaticPID = try XCTUnwrap(monitor.worker.helperProcessID)
+        XCTAssertEqual(monitor.worker.operation, .converting)
+        manual.openBook(foreground)
+        while manual.helperProcessID == nil && manual.busy && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let foregroundPID = try XCTUnwrap(manual.helperProcessID)
+        XCTAssertEqual(manual.operation, .inspecting)
+        let stopped = await BookVoicedDelegate.stopForQuit(model: manual, monitor: monitor)
+        XCTAssertTrue(stopped)
+        await conversion.value
+        XCTAssertEqual(kill(automaticPID, 0), -1)
+        XCTAssertEqual(kill(foregroundPID, 0), -1)
+    }
+
+    @MainActor
     func testWatchedTextCreatesRealAudioWithoutOverwritingAndRelaunchDoesNotDuplicate() async throws {
         let root = try temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
