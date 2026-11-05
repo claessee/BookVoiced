@@ -53,11 +53,35 @@ final class ConverterSessionTests: XCTestCase {
         session.start(specification, onEvent: { event in
             if event.event == "progress" { session.cancel() }
         }, onFinish: { result in
+            // The helper can finish successfully just as its final progress event arrives.
             XCTAssertTrue(result.cancelled)
-            XCTAssertNotEqual(result.status, 0)
             done.fulfill()
         })
         wait(for: [done], timeout: 20)
+    }
+
+    func testForceStopKillsHelperAndItsChild() throws {
+        let done = expectation(description: "helper and child stopped")
+        let session = ConverterSession()
+        // The child ignores graceful signals and closes its pipes, as a detached FFmpeg could.
+        let script = #"trap '' INT TERM; /bin/sleep 60 >/dev/null 2>&1 & child=$!; printf '{"event":"progress","message":"%s"}\n' "$child"; wait"#
+        let spec = LaunchSpecification(executable: URL(fileURLWithPath: "/bin/zsh"), arguments: ["-c", script], directory: FileManager.default.temporaryDirectory, environment: ProcessInfo.processInfo.environment)
+        let childPID = ProcessIDRecorder()
+        session.start(spec, onEvent: { event in
+            guard let message = event.message, let pid = Int32(message) else { return }
+            childPID.value = pid
+            session.forceStop()
+        }, onFinish: { result in
+            XCTAssertTrue(result.cancelled)
+            done.fulfill()
+        })
+        wait(for: [done], timeout: 5)
+        let pid = try XCTUnwrap(childPID.value)
+        defer { kill(pid, SIGKILL) }
+        let deadline = Date().addingTimeInterval(2)
+        while kill(pid, 0) == 0 && Date() < deadline { usleep(20_000) }
+        XCTAssertEqual(kill(pid, 0), -1, "A helper descendant survived force-stop")
+        XCTAssertEqual(errno, ESRCH)
     }
 
     func testCancelBeforeLaunchFinishesOnce() {
@@ -77,4 +101,9 @@ private final class EventRecorder: @unchecked Sendable {
     // Session guarantees both callbacks arrive serially on the main queue.
     var events: [ConverterEvent] = []
     func append(_ event: ConverterEvent) { events.append(event) }
+}
+
+private final class ProcessIDRecorder: @unchecked Sendable {
+    // ConverterSession delivers callbacks serially on the main queue.
+    var value: Int32?
 }

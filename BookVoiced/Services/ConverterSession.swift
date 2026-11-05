@@ -5,32 +5,59 @@ import Darwin
 /// Events are delivered in order, including the last line, before completion.
 final class ConverterSession: @unchecked Sendable {
     private let lock = NSLock()
-    private var process: Process?
+    private var process: pid_t?
     private var cancelled = false
     private var ended = false
 
     var processID: Int32? {
         lock.lock(); defer { lock.unlock() }
-        return process?.processIdentifier
+        return process
     }
 
     func start(_ specification: LaunchSpecification,
                onEvent: @escaping @Sendable (ConverterEvent) -> Void,
                onFinish: @escaping @Sendable (ProcessResult) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async { [self] in
-            let child = Process()
             let output = Pipe()
             let errors = Pipe()
-            child.executableURL = specification.executable
-            child.arguments = specification.arguments
-            child.currentDirectoryURL = specification.directory
-            // Xcode's test/debug injection must never leak into Python or FFmpeg.
-            child.environment = specification.environment.filter { key, _ in
+            // Establish the process group atomically, before the helper can spawn FFmpeg.
+            var actions: posix_spawn_file_actions_t?
+            var attributes: posix_spawnattr_t?
+            posix_spawn_file_actions_init(&actions)
+            posix_spawnattr_init(&attributes)
+            defer {
+                posix_spawn_file_actions_destroy(&actions)
+                posix_spawnattr_destroy(&attributes)
+            }
+            var setupError = posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0)
+            func configure(_ result: Int32) { if setupError == 0 { setupError = result } }
+            configure(posix_spawn_file_actions_adddup2(&actions, output.fileHandleForWriting.fileDescriptor, STDOUT_FILENO))
+            configure(posix_spawn_file_actions_adddup2(&actions, errors.fileHandleForWriting.fileDescriptor, STDERR_FILENO))
+            for fd in [output.fileHandleForReading.fileDescriptor, output.fileHandleForWriting.fileDescriptor,
+                       errors.fileHandleForReading.fileDescriptor, errors.fileHandleForWriting.fileDescriptor] {
+                configure(posix_spawn_file_actions_addclose(&actions, fd))
+            }
+            configure(posix_spawn_file_actions_addchdir_np(&actions, specification.directory.path))
+            configure(posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP)))
+            configure(posix_spawnattr_setpgroup(&attributes, 0))
+            if setupError != 0 {
+                lock.lock(); ended = true; lock.unlock()
+                let message = String(cString: strerror(setupError))
+                DispatchQueue.main.async { onFinish(ProcessResult(status: -1, diagnostic: message, cancelled: false)) }
+                return
+            }
+            let environment = specification.environment.filter { key, _ in
                 !key.hasPrefix("DYLD_") && !key.hasPrefix("XCInject") && !key.hasPrefix("XCTest")
             }
-            child.standardOutput = output
-            child.standardError = errors
-            child.standardInput = FileHandle.nullDevice
+            let arguments = [specification.executable.path] + specification.arguments
+            let argumentStrings = arguments.map { strdup($0)! }
+            let environmentStrings = environment.map { strdup("\($0.key)=\($0.value)")! }
+            defer {
+                argumentStrings.forEach { free($0) }
+                environmentStrings.forEach { free($0) }
+            }
+            var argv: [UnsafeMutablePointer<CChar>?] = argumentStrings.map { $0 } + [nil]
+            var envp: [UnsafeMutablePointer<CChar>?] = environmentStrings.map { $0 } + [nil]
             lock.lock()
             if cancelled {
                 ended = true
@@ -38,15 +65,16 @@ final class ConverterSession: @unchecked Sendable {
                 DispatchQueue.main.async { onFinish(ProcessResult(status: 130, diagnostic: "", cancelled: true)) }
                 return
             }
-            process = child
-            do { try child.run() }
-            catch {
+            var child: pid_t = 0
+            let spawnError = posix_spawn(&child, specification.executable.path, &actions, &attributes, &argv, &envp)
+            if spawnError != 0 {
                 ended = true
-                process = nil
                 lock.unlock()
-                DispatchQueue.main.async { onFinish(ProcessResult(status: -1, diagnostic: error.localizedDescription, cancelled: false)) }
+                let message = String(cString: strerror(spawnError))
+                DispatchQueue.main.async { onFinish(ProcessResult(status: -1, diagnostic: message, cancelled: false)) }
                 return
             }
+            process = child
             lock.unlock()
             // Close our copies of the writing ends; EOF must come from the child.
             try? output.fileHandleForWriting.close()
@@ -88,18 +116,22 @@ final class ConverterSession: @unchecked Sendable {
                 try? errors.fileHandleForReading.close()
                 readers.leave()
             }
-            child.waitUntilExit()
+            var waitStatus: Int32 = 0
+            var waitResult: pid_t
+            repeat { waitResult = waitpid(child, &waitStatus, 0) } while waitResult == -1 && errno == EINTR
+            if waitResult == -1 { diagnostics.append(Data("waitpid failed: \(String(cString: strerror(errno)))\n".utf8)) }
             lock.lock()
             let wasCancelled = cancelled
             lock.unlock()
             // A worker must never hold a pipe open after its parent has exited.
-            if wasCancelled { kill(-child.processIdentifier, SIGTERM) }
+            if wasCancelled { kill(-child, SIGKILL) }
             readers.wait()
             lock.lock()
             ended = true
             process = nil
             lock.unlock()
-            let result = ProcessResult(status: child.terminationStatus, diagnostic: diagnostics.text(), cancelled: wasCancelled)
+            let status = waitResult == -1 ? -1 : ((waitStatus & 0x7f) == 0 ? (waitStatus >> 8) & 0xff : 128 + (waitStatus & 0x7f))
+            let result = ProcessResult(status: status, diagnostic: diagnostics.text(), cancelled: wasCancelled)
             DispatchQueue.main.async { onFinish(result) }
         }
     }
@@ -124,16 +156,15 @@ final class ConverterSession: @unchecked Sendable {
         if let child { signal(child, SIGKILL) }
     }
 
-    private func signalIfActive(_ child: Process, _ value: Int32) {
+    private func signalIfActive(_ child: pid_t, _ value: Int32) {
         lock.lock()
-        let active = !ended && process === child
+        let active = !ended && process == child
         lock.unlock()
         if active { signal(child, value) }
     }
 
-    private func signal(_ child: Process, _ value: Int32) {
-        // setsid may not have run in the few milliseconds immediately after launch.
-        if kill(-child.processIdentifier, value) != 0, child.isRunning { kill(child.processIdentifier, value) }
+    private func signal(_ child: pid_t, _ value: Int32) {
+        kill(-child, value)
     }
 }
 
