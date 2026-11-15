@@ -59,6 +59,18 @@ struct BookInspectorView: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack { Eyebrow(text: "Reading order"); Spacer(); Text("\(model.sections.count)").font(.caption).foregroundStyle(.tertiary) }
                     .padding(16)
+                HStack {
+                    Spacer()
+                    Button(model.ignoredSections.isEmpty ? "Deselect All" : "Select All") {
+                        if model.ignoredSections.isEmpty {
+                            model.ignoredSections = Set(model.sections.map(\.index))
+                        } else {
+                            model.ignoredSections.removeAll()
+                        }
+                    }
+                    .disabled(model.busy || model.sections.isEmpty)
+                    .accessibilityIdentifier("toggleAllSectionsButton")
+                }.padding(.horizontal, 16).padding(.bottom, 10)
                 Divider()
                 List(selection: $model.selectedSection) {
                     ForEach(model.sections) { section in
