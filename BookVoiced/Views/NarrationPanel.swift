@@ -75,8 +75,8 @@ struct NarrationPanel: View {
                     Label("Create Audiobook", systemImage: "waveform.badge.plus").frame(maxWidth: .infinity)
                 }.buttonStyle(.borderedProminent).controlSize(.large).disabled(!model.canNarrate)
                     .keyboardShortcut(.return, modifiers: .command).accessibilityIdentifier("convertButton")
-                if let characters = model.book?.characterCount {
-                    ListeningEstimate(characters: characters, speed: model.speed)
+                if model.book != nil {
+                    ListeningEstimate(characters: model.includedCharacterCount, speed: model.speed)
                 }
                 Text("Made locally on your Mac").font(.system(size: 10)).foregroundStyle(.tertiary)
                 if model.backgroundNarrationActive {

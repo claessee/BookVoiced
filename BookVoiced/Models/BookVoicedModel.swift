@@ -17,6 +17,7 @@ final class BookVoicedModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published var outputURL: URL?
     @Published var completedURL: URL?
     @Published var selectedSection: Int?
+    @Published var ignoredSections: Set<Int> = []
     @Published var voice = "" { didSet { if savesNarrationPreferences { preferences.set(voice, forKey: "narrationVoice") } } }
     @Published var speed = 1.0 { didSet { if savesNarrationPreferences { preferences.set(speed, forKey: "narrationSpeed") } } }
     @Published var backgroundNarrationActive = false
@@ -52,7 +53,8 @@ final class BookVoicedModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
     var hasFallbackCover: Bool { book != nil && fallbackCoverURL != nil }
     var section: BookSection? { sections.first { $0.index == selectedSection } }
     var engineReady: Bool { engineRoot != nil && !voices.isEmpty }
-    var canNarrate: Bool { book != nil && engineReady && !voice.isEmpty && !busy && !backgroundNarrationActive }
+    var includedCharacterCount: Int { sections.filter { !ignoredSections.contains($0.index) }.reduce(0) { $0 + $1.charCount } }
+    var canNarrate: Bool { !sections.isEmpty && sections.contains { !ignoredSections.contains($0.index) } && engineReady && !voice.isEmpty && !busy && !backgroundNarrationActive }
     var languageName: String { Locale.current.localizedString(forLanguageCode: book?.language ?? "en") ?? book?.language ?? "English" }
     var languageNotice: String? {
         guard let language = book?.language, !languages.contains(language.lowercased().components(separatedBy: "-")[0]) else { return nil }
@@ -105,7 +107,7 @@ final class BookVoicedModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
         importedBookURL = imported
         fallbackCoverURL = nil
         fallbackCoverStyle = .automatic
-        book = nil; sourceURL = url; sourceIsPastedText = false; completedURL = nil; selectedSection = nil
+        book = nil; sourceURL = url; sourceIsPastedText = false; completedURL = nil; selectedSection = nil; ignoredSections = []
         outputURL = nil; outputAccess = nil
         contentNotices = []
         begin(.inspecting, status: "Reading your text…")
@@ -287,6 +289,7 @@ final class BookVoicedModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
         let staged = engineRoot.appendingPathComponent("jobs/exports/\(UUID().uuidString).m4b")
         var arguments = ["convert", importedBookURL.path, "--output", staged.path, "--voice", voice,
                          "--speed", String(speed), "--yes", "--json-progress"]
+        for index in ignoredSections.sorted() { arguments += ["--ignore-section", String(index)] }
         if let fallbackCoverURL { arguments += ["--fallback-cover", fallbackCoverURL.path] }
         if overwrite { arguments.append("--overwrite") }
         launch(arguments) { [weak self] event in

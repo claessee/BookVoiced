@@ -2,35 +2,23 @@
 
 Decision: 25 October 2026. Distribute free through GitHub Releases, preserving the existing application and dependencies. Apple Silicon, macOS 15.6 or later. The repository stays private until Claes approves a public destination.
 
-## Current handoff — 29 October 2026
+For current source, acceptance status and next actions, see [HANDOFF.md](../HANDOFF.md).
 
-The working release candidate is
-`dist/BookVoiced-20261029-175901-prepare.X3R3U7/`. Its current installer is
-`BookVoiced-arm64-signed-sign.H4k6wP.dmg`. The app and installer are Developer ID
-signed; the app has not been uploaded to Apple for notarization. The `BookVoiced-notary`
-Keychain profile was previously reported configured. The original app, integration
-code and separate converter are licensed AGPL-3.0-or-later, as Claes approved.
+## Dated candidate evidence — 29 October 2026
 
-The signed installer's app contains the final legal notice and licence/attribution
-files. Claes confirmed that **Licences and Sources** opens the bundled README.txt.
-The app-source snapshot matched the working source when prepared. The text-input
-checks passed, and the native suite ran 21 tests with one expected skip and no
-failures. Commit `aacfc8f` was pushed to private GitHub `main`. Matching converter
-and dependency source archives remain local release assets; the app repository
-does not back up the separate converter project.
+`dist/BookVoiced-20261029-175901-prepare.X3R3U7/` contains
+`BookVoiced-arm64-signed-sign.H4k6wP.dmg`. The app and DMG were Developer ID
+signed; no Apple notarization upload was recorded. The `BookVoiced-notary`
+Keychain profile was reported configured. The app-source snapshot matched the
+working source at preparation; `aacfc8f` was pushed to private `main`. Use
+`SOURCE-MANIFEST.json` and the local source archives to check exact
+correspondence. The external converter is not backed up by app Git history.
 
-Claes identifies two remaining steps before proceeding to release:
-
-1. Authorize the specific Apple notarization upload; then submit, staple and verify
-   the exact candidate as described below. No upload is authorized by this handoff.
-2. Test the app a couple of times until satisfied it works, including actual
-   narration and listening. Record what was tested; another-Mac, offline and phone
-   playback acceptance have not yet been established.
-
-The repository remains private. Publishing the notarized installer and matching
-source assets and changing repository visibility are separate actions that have not
-been approved or performed. The intended public destination, once approved, is
-`https://github.com/claessee/BookVoiced/releases`.
+The candidate included final notices and licences. Claes verified **Licences
+and Sources** opens the bundled README.txt. Text-input checks passed; the native
+suite ran 21 tests with one expected skip and no failures. This evidence belongs
+to the October candidate. The intended public destination, subject to approval,
+is [BookVoiced Releases](https://github.com/claessee/BookVoiced/releases).
 
 ## Responsibilities
 

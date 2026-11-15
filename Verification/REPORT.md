@@ -2,6 +2,8 @@
 
 Date: 2026-09-30
 
+**Historical prototype evidence.** This report describes the unsandboxed macOS 14 build. See [current release status](../HANDOFF.md#current-status) for the portable, sandboxed macOS 15.6+ app.
+
 ## Findings and migration
 
 The original Python converter already implemented EbookLib spine extraction, TOC-aware section naming, phoneme-limited Kokoro synthesis, model verification, hash-validated resumable WAV chunks, FFmpeg AAC/chapter/cover packaging, full-file decode, and publication only after verification. Those algorithms remain the sole implementation.

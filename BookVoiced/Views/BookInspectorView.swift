@@ -63,6 +63,14 @@ struct BookInspectorView: View {
                 List(selection: $model.selectedSection) {
                     ForEach(model.sections) { section in
                         HStack(alignment: .top, spacing: 10) {
+                            Toggle("Include \(section.title)", isOn: Binding(
+                                get: { !model.ignoredSections.contains(section.index) },
+                                set: { included in
+                                    if included { model.ignoredSections.remove(section.index) }
+                                    else { model.ignoredSections.insert(section.index) }
+                                }
+                            )).labelsHidden().toggleStyle(.checkbox)
+                                .help(model.ignoredSections.contains(section.index) ? "Include this section" : "Ignore this section")
                             Text(String(format: "%02d", section.index)).font(.system(size: 11, weight: .medium, design: .monospaced))
                                 .foregroundStyle(.secondary).frame(width: 21, alignment: .leading).padding(.top, 2)
                             VStack(alignment: .leading, spacing: 5) {
@@ -74,14 +82,15 @@ struct BookInspectorView: View {
                                 }
                             }
                         }
+                        .opacity(model.ignoredSections.contains(section.index) ? 0.5 : 1)
                         .padding(.vertical, 7).tag(section.index)
                         .help("\(section.href) · Name from \(section.titleSource)")
                     }
                 }
                 .listStyle(.sidebar).scrollContentBackground(.hidden)
-                .disabled(model.operation == .previewing || model.operation == .cancelling)
+                .disabled(model.busy)
                 .accessibilityIdentifier("sectionList")
-                Text("Every included section will be narrated in this order.")
+                Text("Uncheck sections to ignore them. They remain in the original book.")
                     .font(.caption).foregroundStyle(.secondary).padding(16)
             }.frame(minWidth: 190, idealWidth: 220, maxWidth: 300).card().padding(.trailing, 6)
             VStack(alignment: .leading, spacing: 0) {

@@ -16,7 +16,7 @@ BookVoiced stays in the menu bar and opens a workspace when needed. The user can
 4. Choose where to save the audiobook and start conversion.
 5. Collect the verified M4B and open or import it in an audiobook player.
 
-EPUBs retain their extracted reading order and named chapter boundaries. Plain-text input becomes one chapter named from its filename or supplied title. Selecting a section in the workspace controls inspection and the sample; all included sections are narrated.
+EPUBs retain their extracted reading order and named chapter boundaries. Plain-text input becomes one chapter named from its filename or supplied title. Selecting a section controls inspection and the sample. Uncheck sections to omit them from narration; at least one must remain included. The source is unchanged, and cover artwork is independent of the spoken cover section. Choices apply to the open book and are reset when another file is opened.
 
 ### Let a folder do the work
 
