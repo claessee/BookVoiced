@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct NarrationPanel: View {
-    @ObservedObject var model: BookVoicedModel
+    @Bindable var model: BookVoicedModel
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {

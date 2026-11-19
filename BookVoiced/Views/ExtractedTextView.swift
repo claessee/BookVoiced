@@ -7,7 +7,7 @@ struct ExtractedTextView: NSViewRepresentable {
     let identity: String
     @Environment(\.colorScheme) private var colorScheme
 
-    final class Coordinator { var identity = ""; var text = ""; var dark = false }
+    final class Coordinator { var identity: String?; var dark = false }
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -34,7 +34,8 @@ struct ExtractedTextView: NSViewRepresentable {
         guard let view = scroll.documentView as? NSTextView else { return }
         let changedSection = context.coordinator.identity != identity
         let dark = colorScheme == .dark
-        guard context.coordinator.text != text || context.coordinator.dark != dark || changedSection else { return }
+        // The identity names the text, so large books are never compared character by character.
+        guard context.coordinator.dark != dark || changedSection else { return }
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineHeightMultiple = 1.45
         paragraph.paragraphSpacing = 10
@@ -43,6 +44,6 @@ struct ExtractedTextView: NSViewRepresentable {
             .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph
         ]))
         if changedSection { view.scrollRangeToVisible(NSRange(location: 0, length: 0)) }
-        context.coordinator.identity = identity; context.coordinator.text = text; context.coordinator.dark = dark
+        context.coordinator.identity = identity; context.coordinator.dark = dark
     }
 }

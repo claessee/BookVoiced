@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct StatusView: View {
-    @ObservedObject var model: BookVoicedModel
+    let model: BookVoicedModel
     @State private var showDetails = false
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -38,7 +38,7 @@ struct StatusView: View {
                             }
                         }.font(.caption).foregroundStyle(.secondary)
                     }
-                    Text(model.status).font(.system(size: 12)).lineLimit(2).accessibilityIdentifier("statusText")
+                    Text(model.liveStatus).font(.system(size: 12)).lineLimit(2).accessibilityIdentifier("statusText")
                     if model.busy {
                         if let progress = shownProgress { ProgressView(value: progress).tint(Theme.accent) }
                         else { ProgressView().controlSize(.small) }
@@ -47,6 +47,10 @@ struct StatusView: View {
                 if model.busy {
                     Button(model.operation == .cancelling ? "Stopping…" : "Cancel", action: model.cancel)
                         .disabled(model.operation == .cancelling || model.operation == .saving).accessibilityIdentifier("cancelButton")
+                } else if model.pendingSave != nil {
+                    Button { model.saveAgain() } label: { Label("Save Again…", systemImage: "square.and.arrow.down") }
+                        .help("Save the verified audiobook without narrating it again")
+                        .accessibilityIdentifier("saveAgainButton")
                 } else if model.completedURL != nil {
                     Button { model.revealOutput() } label: { Label("Show in Finder", systemImage: "folder") }
                         .accessibilityIdentifier("revealButton")
@@ -60,19 +64,22 @@ struct StatusView: View {
     }
 }
 
-@MainActor
 enum NarrationPhase {
-    static func label(for model: BookVoicedModel) -> String {
+    @MainActor static func label(for model: BookVoicedModel) -> String {
         if model.operation == .saving { return "Saving verified audiobook" }
         if model.operation == .cancelling { return "Stopping safely" }
-        switch model.phase {
+        return label(phase: model.phase, fallback: model.operation.rawValue.capitalized)
+    }
+
+    static func label(phase: String, fallback: String) -> String {
+        switch phase {
         case "model_download": return "Downloading local model"
         case "model_verify": return "Preparing voice"
         case "synthesis": return "Narrating"
         case "assembly": return "Joining chapters"
         case "packaging": return "Encoding M4B"
         case "verification": return "Verifying audio"
-        default: return model.operation.rawValue.capitalized
+        default: return fallback
         }
     }
 }

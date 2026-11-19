@@ -21,9 +21,10 @@ mkdir -p "$HARNESS/Contents/Resources/TestFixtures"
 build/portable/python/bin/python3 scripts/create-portable-fixture.py
 cp build/portable/covered-fixture.epub "$HARNESS/Contents/Resources/TestFixtures/"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier studio.klarhet.bookvoiced.sandbox-verification.$(basename "$WORK")" "$HARNESS/Contents/Info.plist"
-xcrun swiftc -parse-as-library -target arm64-apple-macos15.6 \
+xcrun swiftc -parse-as-library -swift-version 6 -target arm64-apple-macos15.6 \
   -module-cache-path build/HarnessModuleCache \
   BookVoiced/Services/EngineConfiguration.swift BookVoiced/Services/ConverterSession.swift \
+  BookVoiced/Services/NarrationEngine.swift \
   BookVoiced/Services/TextFileSupport.swift \
   BookVoiced/Services/AudiobookArtwork.swift \
   BookVoiced/Models/ConverterEvent.swift BookVoiced/Models/BookVoicedModel.swift \

@@ -104,6 +104,16 @@ enum AudiobookArtwork {
                                attributes: textAttributes(size: size, color: color, tracking: tracking))
     }
 
+    /// Writes the fallback cover passed to the converter beside an imported book.
+    /// The same bytes are returned so previews always match the embedded artwork.
+    static func writeFallbackCover(for book: ConverterEvent, defaultTitle: String,
+                                   style: FallbackCoverStyle, beside imported: URL) throws -> (url: URL, data: Data) {
+        let data = try png(title: book.title ?? defaultTitle, author: book.author, style: style)
+        let url = imported.deletingLastPathComponent().appendingPathComponent("fallback-cover.png")
+        try data.write(to: url, options: .atomic)
+        return (url, data)
+    }
+
     static func embeddedCover(in url: URL) async throws -> Data? {
         let metadata = try await AVURLAsset(url: url).load(.commonMetadata)
         guard let item = AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: .commonIdentifierArtwork).first else {

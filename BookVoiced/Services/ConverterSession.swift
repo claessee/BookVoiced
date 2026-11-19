@@ -1,22 +1,39 @@
-import Foundation
 import Darwin
+import Foundation
+import Synchronization
 
 /// Blocking pipe reads, JSON decoding, and waiting all happen on worker queues.
-/// Events are delivered in order, including the last line, before completion.
-final class ConverterSession: @unchecked Sendable {
-    private let lock = NSLock()
-    private var process: pid_t?
-    private var cancelled = false
-    private var ended = false
+/// Events are delivered in order on the main actor, including the last line, before completion.
+final class ConverterSession: Sendable {
+    private struct State {
+        var process: pid_t?
+        var cancelled = false
+        var ended = false
+    }
 
-    var processID: Int32? {
-        lock.lock(); defer { lock.unlock() }
-        return process
+    private let state = Mutex(State())
+
+    var processID: Int32? { state.withLock { $0.process } }
+
+    /// Runs the helper to completion. Cancelling the calling task stops the helper safely.
+    @MainActor
+    func run(_ specification: LaunchSpecification,
+             onEvent: @escaping @MainActor @Sendable (ConverterEvent) -> Void) async -> ProcessResult {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                start(specification, onEvent: onEvent, onFinish: { continuation.resume(returning: $0) })
+            }
+        } onCancel: {
+            cancel()
+        }
     }
 
     func start(_ specification: LaunchSpecification,
-               onEvent: @escaping @Sendable (ConverterEvent) -> Void,
-               onFinish: @escaping @Sendable (ProcessResult) -> Void) {
+               onEvent: @escaping @MainActor @Sendable (ConverterEvent) -> Void,
+               onFinish: @escaping @MainActor @Sendable (ProcessResult) -> Void) {
+        @Sendable func deliver(_ result: ProcessResult) {
+            DispatchQueue.main.async { MainActor.assumeIsolated { onFinish(result) } }
+        }
         DispatchQueue.global(qos: .userInitiated).async { [self] in
             let output = Pipe()
             let errors = Pipe()
@@ -41,9 +58,8 @@ final class ConverterSession: @unchecked Sendable {
             configure(posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP)))
             configure(posix_spawnattr_setpgroup(&attributes, 0))
             if setupError != 0 {
-                lock.lock(); ended = true; lock.unlock()
-                let message = String(cString: strerror(setupError))
-                DispatchQueue.main.async { onFinish(ProcessResult(status: -1, diagnostic: message, cancelled: false)) }
+                state.withLock { $0.ended = true }
+                deliver(ProcessResult(status: -1, diagnostic: String(cString: strerror(setupError)), cancelled: false))
                 return
             }
             let environment = specification.environment.filter { key, _ in
@@ -58,24 +74,26 @@ final class ConverterSession: @unchecked Sendable {
             }
             var argv: [UnsafeMutablePointer<CChar>?] = argumentStrings.map { $0 } + [nil]
             var envp: [UnsafeMutablePointer<CChar>?] = environmentStrings.map { $0 } + [nil]
-            lock.lock()
-            if cancelled {
-                ended = true
-                lock.unlock()
-                DispatchQueue.main.async { onFinish(ProcessResult(status: 130, diagnostic: "", cancelled: true)) }
-                return
+
+            enum Launch { case cancelled, failed(Int32), running(pid_t) }
+            // Holding the lock across spawn means cancel() either prevents the launch or sees the process.
+            let launch: Launch = state.withLock { state in
+                if state.cancelled { state.ended = true; return .cancelled }
+                var child: pid_t = 0
+                let spawnError = posix_spawn(&child, specification.executable.path, &actions, &attributes, &argv, &envp)
+                if spawnError != 0 { state.ended = true; return .failed(spawnError) }
+                state.process = child
+                return .running(child)
             }
-            var child: pid_t = 0
-            let spawnError = posix_spawn(&child, specification.executable.path, &actions, &attributes, &argv, &envp)
-            if spawnError != 0 {
-                ended = true
-                lock.unlock()
-                let message = String(cString: strerror(spawnError))
-                DispatchQueue.main.async { onFinish(ProcessResult(status: -1, diagnostic: message, cancelled: false)) }
-                return
+            let child: pid_t
+            switch launch {
+            case .cancelled:
+                deliver(ProcessResult(status: 130, diagnostic: "", cancelled: true)); return
+            case .failed(let error):
+                deliver(ProcessResult(status: -1, diagnostic: String(cString: strerror(error)), cancelled: false)); return
+            case .running(let pid):
+                child = pid
             }
-            process = child
-            lock.unlock()
             // Close our copies of the writing ends; EOF must come from the child.
             try? output.fileHandleForWriting.close()
             try? errors.fileHandleForWriting.close()
@@ -88,7 +106,7 @@ final class ConverterSession: @unchecked Sendable {
                     guard !line.isEmpty else { return }
                     do {
                         let event = try ConverterEvent.decode(line)
-                        DispatchQueue.main.async { onEvent(event) }
+                        DispatchQueue.main.async { MainActor.assumeIsolated { onEvent(event) } }
                     } catch {
                         diagnostics.append(Data("Invalid converter event: \(error.localizedDescription)\n".utf8))
                     }
@@ -116,32 +134,34 @@ final class ConverterSession: @unchecked Sendable {
                 try? errors.fileHandleForReading.close()
                 readers.leave()
             }
+            // Wait for exit without reaping, so the process-group ID cannot be reused while
+            // any remaining descendants (such as FFmpeg) are stopped. They must never keep a
+            // pipe open, and the readers below would otherwise wait for them indefinitely.
+            var info = siginfo_t()
+            var waited: Int32
+            repeat { waited = waitid(P_PID, id_t(child), &info, WEXITED | WNOWAIT) } while waited == -1 && errno == EINTR
+            kill(-child, SIGKILL)
             var waitStatus: Int32 = 0
             var waitResult: pid_t
             repeat { waitResult = waitpid(child, &waitStatus, 0) } while waitResult == -1 && errno == EINTR
             if waitResult == -1 { diagnostics.append(Data("waitpid failed: \(String(cString: strerror(errno)))\n".utf8)) }
-            lock.lock()
-            let wasCancelled = cancelled
-            lock.unlock()
-            // A worker must never hold a pipe open after its parent has exited.
-            if wasCancelled { kill(-child, SIGKILL) }
             readers.wait()
-            lock.lock()
-            ended = true
-            process = nil
-            lock.unlock()
+            let wasCancelled = state.withLock { state in
+                state.ended = true
+                state.process = nil
+                return state.cancelled
+            }
             let status = waitResult == -1 ? -1 : ((waitStatus & 0x7f) == 0 ? (waitStatus >> 8) & 0xff : 128 + (waitStatus & 0x7f))
-            let result = ProcessResult(status: status, diagnostic: diagnostics.text(), cancelled: wasCancelled)
-            DispatchQueue.main.async { onFinish(result) }
+            deliver(ProcessResult(status: status, diagnostic: diagnostics.text(), cancelled: wasCancelled))
         }
     }
 
     func cancel() {
-        lock.lock()
-        guard !ended else { lock.unlock(); return }
-        cancelled = true
-        let child = process
-        lock.unlock()
+        let child: pid_t? = state.withLock { state in
+            guard !state.ended else { return nil }
+            state.cancelled = true
+            return state.process
+        }
         guard let child else { return }
         signal(child, SIGINT)
         DispatchQueue.global().asyncAfter(deadline: .now() + 8) { [self] in signalIfActive(child, SIGTERM) }
@@ -149,17 +169,15 @@ final class ConverterSession: @unchecked Sendable {
     }
 
     func forceStop() {
-        lock.lock()
-        cancelled = true
-        let child = process
-        lock.unlock()
+        let child: pid_t? = state.withLock { state in
+            state.cancelled = true
+            return state.process
+        }
         if let child { signal(child, SIGKILL) }
     }
 
     private func signalIfActive(_ child: pid_t, _ value: Int32) {
-        lock.lock()
-        let active = !ended && process == child
-        lock.unlock()
+        let active = state.withLock { !$0.ended && $0.process == child }
         if active { signal(child, value) }
     }
 
@@ -168,16 +186,17 @@ final class ConverterSession: @unchecked Sendable {
     }
 }
 
-private final class DiagnosticBuffer: @unchecked Sendable {
-    private let lock = NSLock()
-    private var bytes = Data()
+private final class DiagnosticBuffer: Sendable {
+    private let bytes = Mutex(Data())
+
     func append(_ data: Data) {
-        lock.lock(); defer { lock.unlock() }
-        bytes.append(data)
-        if bytes.count > 65536 { bytes.removeFirst(bytes.count - 65536) }
+        bytes.withLock { bytes in
+            bytes.append(data)
+            if bytes.count > 65536 { bytes.removeFirst(bytes.count - 65536) }
+        }
     }
+
     func text() -> String {
-        lock.lock(); defer { lock.unlock() }
-        return String(decoding: bytes, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        bytes.withLock { String(decoding: $0, as: UTF8.self) }.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

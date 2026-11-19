@@ -1,78 +1,126 @@
 import AppKit
 import AVFoundation
-import Combine
+import Observation
 import UniformTypeIdentifiers
 
+/// The manual workspace: one book, its inspection, a sample, and a confirmed save.
+/// Converter processes are owned by `NarrationEngine`; this type adds panels, alerts and status.
 @MainActor
-final class BookVoicedModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
+@Observable
+final class BookVoicedModel {
     enum Operation: String { case idle, connecting, inspecting, previewing, converting, saving, cancelling }
-    @Published var engineRoot: URL?
-    @Published var usesBundledEngine = false
-    @Published var voices: [NarrationVoice] = []
-    @Published var languages: [String] = []
-    @Published var book: ConverterEvent?
-    @Published private(set) var fallbackCoverStyle: FallbackCoverStyle = .automatic
-    @Published var sourceURL: URL?
-    @Published private(set) var sourceIsPastedText = false
-    @Published var outputURL: URL?
-    @Published var completedURL: URL?
-    @Published var selectedSection: Int?
-    @Published var ignoredSections: Set<Int> = []
-    @Published var voice = "" { didSet { if savesNarrationPreferences { preferences.set(voice, forKey: "narrationVoice") } } }
-    @Published var speed = 1.0 { didSet { if savesNarrationPreferences { preferences.set(speed, forKey: "narrationSpeed") } } }
-    @Published var backgroundNarrationActive = false
-    @Published var showTextEditor = false
-    @Published var showAutomaticNarration = false
-    @Published var operation: Operation = .idle
-    @Published var status = "Choose a book to begin."
-    @Published var phase = ""
-    @Published var progress: Double?
-    @Published var errorMessage: String?
-    @Published var diagnostics = ""
-    @Published var contentNotices: [String] = []
-    @Published var showEngineSetup = false
-    @Published var previewReady = false
-    @Published var previewPlaying = false
-    @Published var previewText = ""
-    @Published var previewDuration = 0.0
-    @Published var startedAt: Date?
-    private var session: ConverterSession?
-    private var player: AVAudioPlayer?
-    private var previewURL: URL?
-    private var pendingBook: URL?
-    private var terminalEvent: ConverterEvent?
-    private var importedBookURL: URL?
-    private var fallbackCoverURL: URL?
-    private var pendingBookAccess: DocumentAccess?
-    private var outputAccess: DocumentAccess?
-    private let preferences: UserDefaults
-    private let savesNarrationPreferences: Bool
+
+    let engine: NarrationEngine
+    private(set) var book: ConverterEvent? { didSet { coverImage = Self.image(from: book?.coverBase64) } }
+    /// Decoded once per cover change rather than on every view update.
+    private(set) var coverImage: NSImage?
+    /// The whole book as one string, joined once per inspection.
+    private(set) var fullText = ""
+    /// Changes with each inspection, so text views reset only when the book changes.
+    private(set) var bookRevision = UUID()
+    private(set) var fallbackCoverStyle: FallbackCoverStyle = .automatic
+    var sourceURL: URL?
+    private(set) var sourceIsPastedText = false
+    var outputURL: URL?
+    var completedURL: URL?
+    /// A verified audiobook that could not be saved; it can be saved again without narration.
+    private(set) var pendingSave: URL?
+    var selectedSection: Int?
+    var ignoredSections: Set<Int> = []
+    var voice = "" { didSet { if savesNarrationPreferences { preferences.set(voice, forKey: "narrationVoice") } } }
+    var speed = 1.0 { didSet { if savesNarrationPreferences { preferences.set(speed, forKey: "narrationSpeed") } } }
+    var backgroundNarrationActive = false
+    var showTextEditor = false
+    var showAutomaticNarration = false
+    var operation: Operation = .idle
+    var status = "Choose a book to begin." { didSet { statusDescribesPreview = false } }
+    var errorMessage: String?
+    var diagnostics = ""
+    private(set) var contentNotices: [String] = []
+    var showEngineSetup = false
+    var previewReady = false
+    var previewPlaying = false
+    private(set) var previewText = ""
+    private(set) var previewDuration = 0.0
+    @ObservationIgnored private let player = SamplePlayer()
+    @ObservationIgnored private var previewURL: URL?
+    @ObservationIgnored private var statusDescribesPreview = false
+    @ObservationIgnored private var pendingBook: URL?
+    @ObservationIgnored private var pendingBookAccess: DocumentAccess?
+    @ObservationIgnored private var importedBookURL: URL?
+    @ObservationIgnored private var fallbackCoverURL: URL?
+    @ObservationIgnored private var outputAccess: DocumentAccess?
+    @ObservationIgnored private let preferences: UserDefaults
+    @ObservationIgnored private let savesNarrationPreferences: Bool
 
     var busy: Bool { operation != .idle }
+    var engineRoot: URL { engine.root }
+    var voices: [NarrationVoice] { engine.voices }
+    var languages: [String] { engine.languages }
+    var engineReady: Bool { engine.ready }
+    var phase: String { engine.phase }
+    var progress: Double? { engine.progress }
+    var startedAt: Date? { engine.startedAt }
+    var helperProcessID: Int32? { engine.processID }
     var sections: [BookSection] { book?.chapters ?? [] }
     var hasFallbackCover: Bool { book != nil && fallbackCoverURL != nil }
     var section: BookSection? { sections.first { $0.index == selectedSection } }
-    var engineReady: Bool { engineRoot != nil && !voices.isEmpty }
     var includedCharacterCount: Int { sections.filter { !ignoredSections.contains($0.index) }.reduce(0) { $0 + $1.charCount } }
     var canNarrate: Bool { !sections.isEmpty && sections.contains { !ignoredSections.contains($0.index) } && engineReady && !voice.isEmpty && !busy && !backgroundNarrationActive }
+    /// The latest converter message while it runs, otherwise the workspace status.
+    var liveStatus: String {
+        if busy, operation != .cancelling, operation != .saving, let message = engine.message { return message }
+        return status
+    }
     var languageName: String { Locale.current.localizedString(forLanguageCode: book?.language ?? "en") ?? book?.language ?? "English" }
     var languageNotice: String? {
-        guard let language = book?.language, !languages.contains(language.lowercased().components(separatedBy: "-")[0]) else { return nil }
+        guard let language = book?.language,
+              let code = language.lowercased().split(whereSeparator: { $0 == "-" || $0 == "_" }).first,
+              !languages.contains(String(code)) else { return nil }
         return "This book is marked \(languageName). The current local voices speak English; narration of other languages may be inaccurate."
     }
     var notices: [String] { (book?.warnings ?? []) + (book?.excluded ?? []).map { "Excluded from narration: " + $0 } + contentNotices }
 
     init(root: URL = EngineConfiguration.defaultDataRoot, preferences: UserDefaults = .standard,
          autoConnect: Bool = true, savePreferences: Bool = true) {
+        engine = NarrationEngine(root: root)
         self.preferences = preferences
         self.savesNarrationPreferences = savePreferences
-        super.init()
         voice = preferences.string(forKey: "narrationVoice") ?? "bm_george"
         let savedSpeed = preferences.double(forKey: "narrationSpeed")
         speed = (0.5...2).contains(savedSpeed) ? savedSpeed : 1
-        usesBundledEngine = true
-        if autoConnect { connectEngine(root, bundled: true) }
+        player.onFinish = { [weak self] in self?.previewPlaying = false }
+        if autoConnect { connectEngine() }
     }
+
+    // MARK: Engine
+
+    func connectEngine() {
+        guard !busy else { return }
+        begin(.connecting, status: "Connecting the local engine…")
+        Task {
+            let connected = await engine.connect()
+            operation = .idle
+            if connected {
+                if !voices.contains(where: { $0.id == voice }) {
+                    voice = voices.first(where: { $0.id == "bm_george" })?.id ?? voices[0].id
+                }
+                showEngineSetup = false
+                status = "Local engine connected. Open an EPUB, a text file, or paste text."
+                if let pending = pendingBook {
+                    pendingBook = nil
+                    openBook(pending)
+                    pendingBookAccess = nil
+                }
+            } else {
+                errorMessage = engine.connectionError ?? "The local narration engine could not start."
+                status = "The local engine is not available. Try connecting again."
+                showEngineSetup = true
+            }
+        }
+    }
+
+    // MARK: Opening a book
 
     func chooseBook() {
         guard !busy else { return }
@@ -83,10 +131,8 @@ final class BookVoicedModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         panel.begin { [weak self] response in
-            let selectedURL = panel.url
-            Task { @MainActor in
-                if response == .OK, let url = selectedURL { self?.openBook(url) }
-            }
+            guard response == .OK, let url = panel.url else { return }
+            self?.openBook(url)
         }
     }
 
@@ -98,46 +144,41 @@ final class BookVoicedModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
         if operation == .connecting { pendingBook = url; pendingBookAccess = DocumentAccess(url); return }
         guard !busy else { return }
         guard engineReady else { pendingBook = url; pendingBookAccess = DocumentAccess(url); showEngineSetup = true; return }
-        guard let engineRoot else { return }
         let imported: URL
         do { imported = try SandboxDocuments.importBook(url, into: engineRoot) }
         catch { errorMessage = "The file could not be opened: \(error.localizedDescription)"; return }
         stopPreview()
-        if let previous = importedBookURL { try? FileManager.default.removeItem(at: previous.deletingLastPathComponent()) }
+        removeImportedBook()
         importedBookURL = imported
         fallbackCoverURL = nil
         fallbackCoverStyle = .automatic
-        book = nil; sourceURL = url; sourceIsPastedText = false; completedURL = nil; selectedSection = nil; ignoredSections = []
-        outputURL = nil; outputAccess = nil
+        setBook(nil); sourceURL = url; sourceIsPastedText = false; completedURL = nil; selectedSection = nil; ignoredSections = []
+        outputURL = nil; outputAccess = nil; pendingSave = nil
         contentNotices = []
         begin(.inspecting, status: "Reading your text…")
-        launch(["inspect", imported.path, "--json"]) { [weak self] event in
-            if event.event == "inspection" { self?.book = event }
-        } finish: { [weak self] result in
-            guard let self else { return }
-            if result.status == 0, !self.sections.isEmpty {
-                do {
-                    if self.book?.coverBase64 == nil {
-                        let cover = try AudiobookArtwork.png(title: self.book?.title ?? url.deletingPathExtension().lastPathComponent,
-                                                             author: self.book?.author)
-                        let coverURL = imported.deletingLastPathComponent().appendingPathComponent("fallback-cover.png")
-                        try cover.write(to: coverURL, options: .atomic)
-                        self.fallbackCoverURL = coverURL
-                        self.book?.coverBase64 = cover.base64EncodedString()
+        Task {
+            do {
+                var inspected = try await engine.inspect(imported)
+                contentNotices = engine.contentNotices
+                if inspected.coverBase64 == nil {
+                    do {
+                        let cover = try AudiobookArtwork.writeFallbackCover(
+                            for: inspected, defaultTitle: url.deletingPathExtension().lastPathComponent,
+                            style: .automatic, beside: imported)
+                        fallbackCoverURL = cover.url
+                        inspected.coverBase64 = cover.data.base64EncodedString()
+                    } catch {
+                        throw NarrationFailure(message: "The audiobook cover could not be prepared: \(error.localizedDescription)")
                     }
-                } catch {
-                    self.book = nil
-                    self.errorMessage = "The audiobook cover could not be prepared: \(error.localizedDescription)"
-                    self.status = "Open the text again to retry."
-                    return
                 }
-                self.selectedSection = self.sections.first?.index
-                self.status = "Ready to narrate. Review the sections and choose a voice."
-            } else if result.cancelled {
-                self.book = nil
-            } else {
-                self.fail(result, fallback: "This file could not be read. Choose a DRM-free EPUB or a plain-text .txt file.")
-                self.book = nil
+                setBook(inspected)
+                selectedSection = sections.first?.index
+                operation = .idle
+                status = "Ready to narrate. Review the sections and choose a voice."
+            } catch {
+                operation = .idle
+                setBook(nil)
+                report(error)
             }
         }
     }
@@ -145,13 +186,12 @@ final class BookVoicedModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
     /// Keep the displayed fallback and the file passed to the converter in sync.
     @discardableResult
     func setFallbackCoverStyle(_ style: FallbackCoverStyle) -> Bool {
-        guard !busy, let coverURL = fallbackCoverURL, let book else { return false }
+        guard !busy, fallbackCoverURL != nil, let book, let importedBookURL else { return false }
         if style == fallbackCoverStyle { return true }
         do {
-            let title = book.title ?? sourceURL?.deletingPathExtension().lastPathComponent ?? "Untitled text"
-            let cover = try AudiobookArtwork.png(title: title, author: book.author, style: style)
-            try cover.write(to: coverURL, options: .atomic)
-            self.book?.coverBase64 = cover.base64EncodedString()
+            let title = sourceURL?.deletingPathExtension().lastPathComponent ?? "Untitled text"
+            let cover = try AudiobookArtwork.writeFallbackCover(for: book, defaultTitle: title, style: style, beside: importedBookURL)
+            self.book?.coverBase64 = cover.data.base64EncodedString()
             fallbackCoverStyle = style
             if completedURL != nil {
                 status = "Cover updated for your next audiobook. The saved file is unchanged."
@@ -165,7 +205,7 @@ final class BookVoicedModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     @discardableResult
     func importText(_ text: String, title: String) -> Bool {
-        guard !busy, engineReady, let engineRoot else { return false }
+        guard !busy, engineReady else { return false }
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             errorMessage = "Paste or type some text before continuing."
             return false
@@ -189,70 +229,21 @@ final class BookVoicedModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
     func closeBook() {
         guard !busy else { return }
         stopPreview()
-        book = nil; sourceURL = nil; sourceIsPastedText = false; selectedSection = nil
-        outputURL = nil; outputAccess = nil; completedURL = nil
-        pendingBook = nil; pendingBookAccess = nil; fallbackCoverURL = nil
+        removeImportedBook()
+        setBook(nil); sourceURL = nil; sourceIsPastedText = false; selectedSection = nil; ignoredSections = []
+        outputURL = nil; outputAccess = nil; completedURL = nil; pendingSave = nil
+        pendingBook = nil; pendingBookAccess = nil; fallbackCoverURL = nil; fallbackCoverStyle = .automatic
         errorMessage = nil; diagnostics = ""; contentNotices = []
-        progress = nil; phase = ""; startedAt = nil; terminalEvent = nil
         status = "Choose a book to begin."
     }
 
-    func chooseEngine() {
-        guard !busy else { return }
-        let panel = NSOpenPanel()
-        panel.title = "Connect the local engine"
-        panel.message = "Select the epub-to-m4b folder containing your prepared .venv, models, and saved jobs."
-        panel.canChooseFiles = false; panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.begin { [weak self] response in
-            let selectedURL = panel.url
-            Task { @MainActor in
-                if response == .OK, let url = selectedURL { self?.connectEngine(url) }
-            }
-        }
-    }
-
-    func connectEngine(_ root: URL, bundled: Bool = false) {
-        guard !busy else { return }
-        engineRoot = root
-        usesBundledEngine = bundled
-        voices = []; languages = []
-        begin(.connecting, status: "Connecting the local engine…")
-        launch(["capabilities"]) { [weak self] event in
-            guard event.event == "capabilities" else { return }
-            self?.voices = event.voices ?? []
-            self?.languages = event.languages ?? []
-        } finish: { [weak self] result in
-            guard let self else { return }
-            if result.status == 0, !self.voices.isEmpty {
-                if !bundled { UserDefaults.standard.set(root.path, forKey: "engineRoot") }
-                if !self.voices.contains(where: { $0.id == self.voice }) { self.voice = self.voices.first(where: { $0.id == "bm_george" })?.id ?? self.voices[0].id }
-                self.showEngineSetup = false
-                self.status = "Local engine connected. Open an EPUB, a text file, or paste text."
-                if let pending = self.pendingBook {
-                    self.pendingBook = nil
-                    self.openBook(pending)
-                    self.pendingBookAccess = nil
-                }
-            } else if !result.cancelled {
-                self.fail(result, fallback: "The selected folder could not connect to the local engine.")
-                self.showEngineSetup = true
-            }
-        }
-    }
+    // MARK: Saving
 
     func chooseOutput() {
         guard let sourceURL, !busy else { return }
-        let panel = NSSavePanel()
-        panel.title = "Save your audiobook"
-        panel.allowedContentTypes = [UTType(filenameExtension: "m4b") ?? .audio]
-        panel.nameFieldStringValue = outputURL?.lastPathComponent ?? sourceURL.deletingPathExtension().lastPathComponent + ".m4b"
-        panel.directoryURL = outputURL?.deletingLastPathComponent() ?? (sourceURL.path.contains("/drafts/") ? nil : sourceURL.deletingLastPathComponent())
-        panel.canCreateDirectories = true; panel.isExtensionHidden = false
-        // NSSavePanel runs its native modal event loop; conversion remains off-main.
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        outputURL = url.pathExtension.lowercased() == "m4b" ? url : url.appendingPathExtension("m4b")
-        outputAccess = DocumentAccess(outputURL!)
+        guard let url = runSavePanel(suggesting: sourceURL) else { return }
+        outputURL = url
+        outputAccess = DocumentAccess(url)
         completedURL = nil
         status = "Output location selected. Ready to create your audiobook."
     }
@@ -282,90 +273,112 @@ final class BookVoicedModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     // Used by integration tests as well as the confirmed native save workflow.
     func convert(to destination: URL, epub: URL, overwrite: Bool) {
-        guard !busy, !backgroundNarrationActive, book != nil, let importedBookURL, let engineRoot,
+        guard !busy, !backgroundNarrationActive, book != nil, let importedBookURL,
               epub.standardizedFileURL == sourceURL?.standardizedFileURL else { return }
-        stopPreview(); completedURL = nil; outputURL = destination; contentNotices = []
+        stopPreview(); completedURL = nil; outputURL = destination; contentNotices = []; pendingSave = nil
         begin(.converting, status: "Preparing your audiobook…")
-        let staged = engineRoot.appendingPathComponent("jobs/exports/\(UUID().uuidString).m4b")
-        var arguments = ["convert", importedBookURL.path, "--output", staged.path, "--voice", voice,
-                         "--speed", String(speed), "--yes", "--json-progress"]
-        for index in ignoredSections.sorted() { arguments += ["--ignore-section", String(index)] }
-        if let fallbackCoverURL { arguments += ["--fallback-cover", fallbackCoverURL.path] }
-        if overwrite { arguments.append("--overwrite") }
-        launch(arguments) { [weak self] event in
-            if event.event == "complete" { self?.terminalEvent = event }
-        } finish: { [weak self] result in
-            guard let self else { return }
-            if result.status == 0, self.terminalEvent?.event == "complete",
-               self.terminalEvent?.path.map({ URL(fileURLWithPath: $0).resolvingSymlinksInPath() }) == staged.resolvingSymlinksInPath(),
-               FileManager.default.fileExists(atPath: staged.path) {
-                self.operation = .saving
-                self.status = "Saving your verified audiobook…"
-                let access = self.outputAccess ?? DocumentAccess(destination)
-                Task {
-                    do {
-                        try await Task.detached(priority: .userInitiated) {
-                            try SandboxDocuments.publish(staged, to: destination, overwrite: overwrite)
-                        }.value
-                        await AudiobookArtwork.applyFinderIcon(to: destination)
-                        withExtendedLifetime(access) {}
-                        try? FileManager.default.removeItem(at: staged)
-                        self.completedURL = destination
-                        self.progress = 1; self.phase = "complete"
-                        self.status = "Your audiobook is ready. Chapters and audio have been verified."
-                    } catch {
-                        self.errorMessage = "The verified audiobook could not be saved: \(error.localizedDescription) It is retained at \(staged.path)."
-                        self.status = "Choose an output location and try saving again."
-                        self.progress = nil
-                    }
-                    self.operation = .idle
-                }
-            } else if !result.cancelled {
-                self.fail(result, fallback: "Conversion did not finish. No unverified audiobook was published.")
+        let voice = voice, speed = speed, ignored = ignoredSections, cover = fallbackCoverURL
+        Task {
+            do {
+                let staged = try await engine.convert(importedBookURL, voice: voice, speed: speed,
+                                                      ignoring: ignored, fallbackCover: cover)
+                contentNotices = engine.contentNotices
+                await publish(staged, to: destination, overwrite: overwrite)
+            } catch {
+                operation = .idle
+                report(error)
             }
         }
     }
 
+    /// Saves a verified audiobook whose earlier save failed, without narrating it again.
+    func saveAgain() {
+        guard let staged = pendingSave, !busy, let sourceURL else { return }
+        guard let destination = runSavePanel(suggesting: sourceURL) else { return }
+        outputURL = destination
+        outputAccess = DocumentAccess(destination)
+        errorMessage = nil
+        operation = .saving
+        // The Save panel has already confirmed replacing an existing file.
+        Task { await publish(staged, to: destination, overwrite: true) }
+    }
+
+    private func publish(_ staged: URL, to destination: URL, overwrite: Bool) async {
+        operation = .saving
+        status = "Saving your verified audiobook…"
+        let access = outputAccess?.url == destination ? outputAccess : DocumentAccess(destination)
+        do {
+            try await Task.detached(priority: .userInitiated) {
+                try SandboxDocuments.publish(staged, to: destination, overwrite: overwrite)
+            }.value
+            await AudiobookArtwork.applyFinderIcon(to: destination)
+            withExtendedLifetime(access) {}
+            try? FileManager.default.removeItem(at: staged)
+            pendingSave = nil
+            completedURL = destination
+            status = "Your audiobook is ready. Chapters and audio have been verified."
+        } catch {
+            pendingSave = staged
+            errorMessage = "The verified audiobook could not be saved: \(error.localizedDescription) Use Save Again to choose a location; it will not be narrated again. It is retained at \(staged.path)."
+            status = "Your audiobook is narrated and verified, but not saved yet."
+        }
+        operation = .idle
+    }
+
+    private func runSavePanel(suggesting source: URL) -> URL? {
+        let panel = NSSavePanel()
+        panel.title = "Save your audiobook"
+        panel.allowedContentTypes = [UTType(filenameExtension: "m4b") ?? .audio]
+        panel.nameFieldStringValue = outputURL?.lastPathComponent ?? source.deletingPathExtension().lastPathComponent + ".m4b"
+        panel.directoryURL = outputURL?.deletingLastPathComponent() ?? (source.path.contains("/drafts/") ? nil : source.deletingLastPathComponent())
+        panel.canCreateDirectories = true; panel.isExtensionHidden = false
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        return url.pathExtension.lowercased() == "m4b" ? url : url.appendingPathExtension("m4b")
+    }
+
+    // MARK: Sample
+
     func preview() {
-        guard canNarrate, let importedBookURL, let section, let engineRoot else { return }
+        guard canNarrate, let importedBookURL, let section else { return }
         stopPreview()
-        let output = engineRoot.appendingPathComponent("jobs/previews/bookvoiced-\(UUID().uuidString).wav")
-        previewURL = output
         begin(.previewing, status: "Preparing a sample from section \(section.index)…")
-        launch(["preview", importedBookURL.path, "--chapter", String(section.index), "--voice", voice,
-                "--speed", String(speed), "--output", output.path, "--json-progress"]) { [weak self] event in
-            if event.event == "preview_ready" { self?.terminalEvent = event }
-        } finish: { [weak self] result in
-            guard let self else { return }
-            if result.status == 0, let event = self.terminalEvent, event.event == "preview_ready", let path = event.path {
+        let voice = voice, speed = speed
+        Task {
+            do {
+                let sample = try await engine.preview(importedBookURL, section: section.index, voice: voice, speed: speed)
+                operation = .idle
+                previewURL = sample.url
                 do {
-                    let player = try AVAudioPlayer(contentsOf: URL(fileURLWithPath: path))
-                    self.player = player; player.delegate = self; player.prepareToPlay()
-                    self.previewText = event.text ?? ""
-                    self.previewDuration = event.durationSeconds ?? player.duration
-                    self.previewReady = true
-                    self.previewPlaying = player.play()
-                    self.status = "Preview ready · \(Int(self.previewDuration.rounded())) seconds from the selected section."
+                    let duration = try player.load(sample.url)
+                    previewText = sample.text
+                    previewDuration = sample.duration ?? duration
+                    previewReady = true
+                    previewPlaying = player.play()
+                    presentPreviewReady()
+                    if !previewPlaying { errorMessage = "The sample was created but could not play. Check your audio output." }
                 } catch {
-                    self.errorMessage = "The sample was created but could not play: \(error.localizedDescription)"
+                    errorMessage = "The sample was created but could not play: \(error.localizedDescription)"
                 }
-            } else if !result.cancelled {
-                self.fail(result, fallback: "The voice sample could not be created.")
+            } catch {
+                operation = .idle
+                report(error)
             }
         }
     }
 
     func togglePreview() {
-        guard let player else { preview(); return }
+        guard player.isLoaded else { preview(); return }
         if player.isPlaying { player.pause(); previewPlaying = false }
-        else {
-            if player.currentTime >= player.duration { player.currentTime = 0 }
-            previewPlaying = player.play()
-        }
+        else { previewPlaying = player.play() }
+    }
+
+    func presentPreviewReady() {
+        status = "Preview ready · \(Int(previewDuration.rounded())) seconds from the selected section."
+        statusDescribesPreview = true
     }
 
     func stopPreview() {
-        if previewReady && status.hasPrefix("Preview ready ·") {
+        if previewReady && statusDescribesPreview {
             if completedURL != nil {
                 status = "Your audiobook is ready. Chapters and audio have been verified."
             } else if outputURL != nil {
@@ -374,24 +387,20 @@ final class BookVoicedModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
                 status = "Ready to narrate. Review the sections and choose a voice."
             }
         }
-        player?.stop(); player = nil; previewReady = false; previewPlaying = false; previewText = ""
+        player.stop(); previewReady = false; previewPlaying = false; previewText = ""
         if let previewURL { try? FileManager.default.removeItem(at: previewURL) }
         previewURL = nil
     }
 
-    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        Task { @MainActor [weak self] in self?.previewPlaying = false }
-    }
+    // MARK: Cancellation and quitting
 
     func cancel() {
         guard busy, operation != .cancelling, operation != .saving else { return }
-        operation = .cancelling; status = "Stopping safely…"; progress = nil
-        session?.cancel()
+        operation = .cancelling; status = "Stopping safely…"
+        engine.cancel()
     }
 
-    var helperProcessID: Int32? { session?.processID }
-
-    func forceStop() { session?.forceStop() }
+    func forceStop() { engine.forceStop() }
 
     func requestQuit() -> Bool {
         guard busy else { stopPreview(); return true }
@@ -419,56 +428,72 @@ final class BookVoicedModel: NSObject, ObservableObject, AVAudioPlayerDelegate {
         return true
     }
 
+    // MARK: Helpers
+
+    private func setBook(_ value: ConverterEvent?) {
+        book = value
+        fullText = value?.chapters?.map { "\($0.index). \($0.title)\n\n\($0.text)" }.joined(separator: "\n\n────────\n\n") ?? ""
+        bookRevision = UUID()
+    }
+
+    /// The imported copy and its fallback cover live in one container folder per book.
+    private func removeImportedBook() {
+        if let importedBookURL { try? FileManager.default.removeItem(at: importedBookURL.deletingLastPathComponent()) }
+        importedBookURL = nil
+    }
+
     private func begin(_ operation: Operation, status: String) {
-        self.operation = operation; self.status = status; progress = nil; phase = ""
-        errorMessage = nil; diagnostics = ""; terminalEvent = nil; startedAt = Date()
+        self.operation = operation; self.status = status
+        errorMessage = nil; diagnostics = ""
     }
 
-    private func launch(_ arguments: [String], onEvent: @escaping (ConverterEvent) -> Void,
-                        finish: @escaping (ProcessResult) -> Void) {
-        do {
-            guard let engineRoot else { throw EngineError.missingPython }
-            let specification = try EngineConfiguration(root: engineRoot, useBundled: usesBundledEngine).launch(arguments)
-            let runner = ConverterSession(); session = runner
-            runner.start(specification, onEvent: { [weak self] event in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.consume(event); onEvent(event)
-                }
-            }, onFinish: { [weak self] result in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.session = nil; self.operation = .idle
-                    self.diagnostics = result.diagnostic
-                    if result.cancelled {
-                        self.progress = nil
-                        self.status = "Cancelled. Saved speech chunks will be reused with the same book, voice, and speed."
-                    }
-                    finish(result)
-                }
-            })
-        } catch {
-            operation = .idle; session = nil
-            errorMessage = error.localizedDescription
-            finish(ProcessResult(status: -1, diagnostic: error.localizedDescription, cancelled: false))
+    private func report(_ error: Error) {
+        let failure = error as? NarrationFailure
+        diagnostics = failure?.diagnostic ?? ""
+        if failure?.cancelled == true {
+            status = "Cancelled. Saved speech chunks will be reused with the same book, voice, and speed."
+            return
         }
-    }
-
-    private func consume(_ event: ConverterEvent) {
-        if event.event == "error" { errorMessage = event.message ?? "The converter reported an error." }
-        if event.event == "content_notice", let message = event.message { contentNotices.append(message) }
-        guard event.event == "progress", operation != .cancelling else { return }
-        if let message = event.message { status = message }
-        phase = event.phase ?? ""
-        progress = nil
-        if let current = event.current, let total = event.total, total > 0 {
-            progress = min(max(current / total, 0), 1)
-        }
-    }
-
-    private func fail(_ result: ProcessResult, fallback: String) {
-        progress = nil
-        if errorMessage == nil { errorMessage = result.diagnostic.isEmpty ? fallback : result.diagnostic }
+        errorMessage = error.localizedDescription
         status = "Unable to finish. Review the message below and try again."
+    }
+
+    private static func image(from base64: String?) -> NSImage? {
+        guard let base64, let data = Data(base64Encoded: base64) else { return nil }
+        return NSImage(data: data)
+    }
+}
+
+/// Sample playback, kept apart so the model needs no Objective-C delegate conformance.
+@MainActor
+final class SamplePlayer: NSObject, AVAudioPlayerDelegate {
+    private var player: AVAudioPlayer?
+    var onFinish: (() -> Void)?
+    var isLoaded: Bool { player != nil }
+    var isPlaying: Bool { player?.isPlaying == true }
+
+    func load(_ url: URL) throws -> TimeInterval {
+        let player = try AVAudioPlayer(contentsOf: url)
+        player.delegate = self
+        player.prepareToPlay()
+        self.player = player
+        return player.duration
+    }
+
+    func play() -> Bool {
+        guard let player else { return false }
+        if player.currentTime >= player.duration { player.currentTime = 0 }
+        return player.play()
+    }
+
+    func pause() { player?.pause() }
+    func stop() { player?.stop(); player = nil }
+
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor in self.onFinish?() }
+    }
+
+    nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+        Task { @MainActor in self.onFinish?() }
     }
 }

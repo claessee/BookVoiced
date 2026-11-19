@@ -22,6 +22,7 @@
 		AB46E30992244F96A7A9A101 /* AudiobookArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB46E30992244F96A7A9A102 /* AudiobookArtwork.swift */; };
 		BBC54C178E0C77BF006F4E6E /* EngineConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFEBE4AA037D1C52DC1ADA96 /* EngineConfiguration.swift */; };
 		BE7A32B2C11B1914E97FD12B /* ConverterSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0422607B5AB4A6D0BCEA324A /* ConverterSession.swift */; };
+		5A1E0D2C7B3F4E6A9C8D1F02 /* NarrationEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0D2C7B3F4E6A9C8D1F01 /* NarrationEngine.swift */; };
 		C5B09B14CBBE6DE3B4A3A1B9 /* WatchFolderService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 291C6FAB3C3AD7963FED4F7C /* WatchFolderService.swift */; };
 		D414729DFE7225A719A4C7D7 /* BookVoicedWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53E2163EB867211A13151EB7 /* BookVoicedWindow.swift */; };
 		DBCE6EC562B76831215DD047 /* BookInspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5252D3763A0D698F07E512D /* BookInspectorView.swift */; };
@@ -42,6 +43,7 @@
 /* Begin PBXFileReference section */
 		B00100000000000000000002 /* UpdateChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateChecker.swift; sourceTree = "<group>"; };
 		0422607B5AB4A6D0BCEA324A /* ConverterSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConverterSession.swift; sourceTree = "<group>"; };
+		5A1E0D2C7B3F4E6A9C8D1F01 /* NarrationEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NarrationEngine.swift; sourceTree = "<group>"; };
 		23CDD82B028D4957603BBC88 /* ConverterEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConverterEvent.swift; sourceTree = "<group>"; };
 		291C6FAB3C3AD7963FED4F7C /* WatchFolderService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchFolderService.swift; sourceTree = "<group>"; };
 		2FB10C2EA9D2E2AC874058F6 /* ExtractedTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtractedTextView.swift; sourceTree = "<group>"; };
@@ -153,6 +155,7 @@
 				291C6FAB3C3AD7963FED4F7C /* WatchFolderService.swift */,
 				E0BC7D673AE8EE3B446711D3 /* TextFileSupport.swift */,
 				0422607B5AB4A6D0BCEA324A /* ConverterSession.swift */,
+				5A1E0D2C7B3F4E6A9C8D1F01 /* NarrationEngine.swift */,
 				AFEBE4AA037D1C52DC1ADA96 /* EngineConfiguration.swift */,
 			);
 			path = Services;
@@ -304,6 +307,7 @@
 				125EC244BEC2E1603D68D0F0 /* TextFileSupport.swift in Sources */,
 				0F79396F25D2F12388C2DD20 /* ConverterEvent.swift in Sources */,
 				BE7A32B2C11B1914E97FD12B /* ConverterSession.swift in Sources */,
+				5A1E0D2C7B3F4E6A9C8D1F02 /* NarrationEngine.swift in Sources */,
 				BBC54C178E0C77BF006F4E6E /* EngineConfiguration.swift in Sources */,
 				DBCE6EC562B76831215DD047 /* BookInspectorView.swift in Sources */,
 				D414729DFE7225A719A4C7D7 /* BookVoicedWindow.swift in Sources */,
@@ -388,7 +392,7 @@
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
-				SWIFT_VERSION = 5.0;
+				SWIFT_VERSION = 6.0;
 			};
 			name = Release;
 		};
@@ -454,7 +458,7 @@
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
-				SWIFT_VERSION = 5.0;
+				SWIFT_VERSION = 6.0;
 			};
 			name = Debug;
 		};

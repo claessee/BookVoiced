@@ -3,16 +3,16 @@ import ServiceManagement
 import SwiftUI
 
 struct BookVoicedMenu: View {
-    @ObservedObject var model: BookVoicedModel
-    @ObservedObject var monitor: WatchFolderService
-    @ObservedObject var updater: UpdateChecker
+    let model: BookVoicedModel
+    let monitor: WatchFolderService
+    let updater: UpdateChecker
     let showWorkspace: (Bool) -> Void
 
     var body: some View {
         Text("BookVoiced")
         Text(monitor.menuStatus)
-        if monitor.isProcessing { Text(monitor.worker.status) }
-        if model.busy { Text(model.status) }
+        if monitor.isProcessing { Text(monitor.activityDetail) }
+        if model.busy { Text(model.liveStatus) }
         Divider()
         Button("Open BookVoiced…") { show(automatic: false) }
         Button("Open EPUB or Text…") { show(automatic: false); model.chooseBook() }
@@ -21,8 +21,8 @@ struct BookVoicedMenu: View {
             .keyboardShortcut("n").disabled(model.busy || !model.engineReady)
         Divider()
         Button("Automatic Narration…") { show(automatic: true) }
-        Toggle("Monitor Text Folder", isOn: Binding(get: { monitor.configuration.enabled }, set: monitor.setEnabled))
-            .disabled(!monitor.canEnable)
+        Toggle("Monitor Text Folder", isOn: Binding(get: { monitor.configuration.enabled }, set: { monitor.setEnabled($0) }))
+            .disabled(!monitor.canEnable && !monitor.configuration.enabled)
         if monitor.configuration.configured {
             Button("Open Text Inbox") { monitor.revealFolder(input: true) }
             Button("Open Audio Folder") { monitor.revealFolder(input: false) }
@@ -31,7 +31,7 @@ struct BookVoicedMenu: View {
             Button("\(monitor.failedCount) file(s) need attention…") { show(automatic: true) }
         }
         Divider()
-        Toggle("Launch at Login", isOn: Binding(get: { monitor.launchAtLogin }, set: monitor.setLaunchAtLogin))
+        Toggle("Launch at Login", isOn: Binding(get: { monitor.launchAtLogin }, set: { monitor.setLaunchAtLogin($0) }))
         if monitor.loginNeedsApproval { Button("Allow in Login Items…", action: SMAppService.openSystemSettingsLoginItems) }
         Button(updater.checking ? "Checking for Updates…" : "Check for Updates…") { updater.check(manual: true) }
             .disabled(updater.checking)
@@ -48,7 +48,7 @@ struct BookVoicedMenu: View {
 }
 
 struct TextImportView: View {
-    @ObservedObject var model: BookVoicedModel
+    let model: BookVoicedModel
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
     @State private var text = ""
@@ -79,7 +79,7 @@ struct TextImportView: View {
 }
 
 struct AutomaticNarrationView: View {
-    @ObservedObject var monitor: WatchFolderService
+    let monitor: WatchFolderService
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -91,25 +91,34 @@ struct AutomaticNarrationView: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading, spacing: 15) {
                     Eyebrow(text: "Automatic narration settings")
-                    if !monitor.worker.voices.isEmpty {
-                        Picker("Voice", selection: Binding(get: { monitor.configuration.voice }, set: monitor.setVoice)) {
-                            ForEach(monitor.worker.voices) { voice in Text(voice.name).tag(voice.id) }
-                        }.accessibilityIdentifier("automaticVoicePicker")
-                    } else { Text("Connecting the included voices…").foregroundStyle(.secondary) }
-                    HStack {
-                        Text("Pace")
-                        Slider(value: Binding(get: { monitor.configuration.speed }, set: monitor.setSpeed), in: 0.5...2, step: 0.1)
-                        Text(monitor.configuration.speed.formatted(.number.precision(.fractionLength(1))) + "×")
-                            .monospacedDigit().frame(width: 40)
-                    }
-                    Picker("Cover style", selection: Binding(get: { monitor.configuration.coverStyle ?? .automatic }, set: monitor.setCoverStyle)) {
-                        ForEach(FallbackCoverStyle.allCases) { style in Text(style.title).tag(style) }
-                    }.accessibilityIdentifier("automaticCoverStylePicker")
+                    VStack(alignment: .leading, spacing: 15) {
+                        if !monitor.engine.voices.isEmpty {
+                            Picker("Voice", selection: Binding(get: { monitor.configuration.voice }, set: { monitor.setVoice($0) })) {
+                                ForEach(monitor.engine.voices) { voice in Text(voice.name).tag(voice.id) }
+                            }.accessibilityIdentifier("automaticVoicePicker")
+                        } else if let error = monitor.engine.connectionError {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(error).font(.caption).foregroundStyle(.orange).textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Button("Try Again") { monitor.reconnectEngine() }.disabled(monitor.engine.busy)
+                            }
+                        } else { Text("Connecting the included voices…").foregroundStyle(.secondary) }
+                        HStack {
+                            Text("Pace")
+                            Slider(value: Binding(get: { monitor.configuration.speed }, set: { monitor.setSpeed($0) }), in: 0.5...2, step: 0.1)
+                                .accessibilityLabel("Automatic narration pace")
+                            Text(monitor.configuration.speed.formatted(.number.precision(.fractionLength(1))) + "×")
+                                .monospacedDigit().frame(width: 40)
+                        }
+                        Picker("Cover style", selection: Binding(get: { monitor.configuration.coverStyle ?? .automatic }, set: { monitor.setCoverStyle($0) })) {
+                            ForEach(FallbackCoverStyle.allCases) { style in Text(style.title).tag(style) }
+                        }.accessibilityIdentifier("automaticCoverStylePicker")
+                    }.disabled(!monitor.storageHealthy)
                     Text("Applies to new files without a cover.")
                         .font(.caption).foregroundStyle(.secondary)
                     Text("M4B · English narration · One chapter per text file").font(.caption).foregroundStyle(.secondary)
                     Divider()
-                    Toggle("Launch BookVoiced at login", isOn: Binding(get: { monitor.launchAtLogin }, set: monitor.setLaunchAtLogin))
+                    Toggle("Launch BookVoiced at login", isOn: Binding(get: { monitor.launchAtLogin }, set: { monitor.setLaunchAtLogin($0) }))
                     if monitor.loginNeedsApproval {
                         Button("Allow BookVoiced in Login Items…", action: SMAppService.openSystemSettingsLoginItems)
                     }
@@ -130,12 +139,10 @@ struct AutomaticNarrationView: View {
                     .foregroundStyle(monitor.configuration.enabled || monitor.isProcessing ? Theme.accent : Color.secondary)
                 VStack(alignment: .leading, spacing: 4) {
                     if monitor.isProcessing {
-                        Text(monitor.activeJob?.state == .saving ? "Saving verified audiobook" :
-                             (monitor.worker.busy ? NarrationPhase.label(for: monitor.worker) : "Preparing audiobook"))
+                        Text(monitor.activityTitle)
                             .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     }
-                    Text(monitor.isProcessing && monitor.activeJob?.state == .saving ? "Saving your verified audiobook…" :
-                         (monitor.isProcessing ? monitor.worker.status : monitor.status)).font(.system(size: 12)).lineLimit(2)
+                    Text(monitor.activityDetail).font(.system(size: 12)).lineLimit(2)
                     if let lastScan = monitor.lastSuccessfulScan {
                         HStack(spacing: 4) {
                             Text("Last successful check:")
@@ -145,12 +152,12 @@ struct AutomaticNarrationView: View {
                 }
                 Spacer()
                 if monitor.isProcessing {
-                    if monitor.activeJob?.state != .saving, let progress = monitor.worker.progress {
+                    if !monitor.isSaving, let progress = monitor.engine.progress {
                         ProgressView(value: progress).tint(Theme.accent).frame(width: 100)
                     }
                     else { ProgressView().controlSize(.small) }
                     Button("Cancel Current", action: monitor.cancelActive)
-                        .disabled(!monitor.worker.busy || monitor.worker.operation == .saving || monitor.worker.operation == .cancelling)
+                        .disabled(!monitor.engine.busy || monitor.engine.activity == .cancelling)
                 }
                 if monitor.failedCount > 0 {
                     Text("\(monitor.failedCount) need attention").font(.caption).foregroundStyle(.orange)

@@ -24,24 +24,25 @@ final class TextAndFolderTests: XCTestCase {
     func testInvalidatingPreviewRestoresRelevantStatus() {
         let model = BookVoicedModel(autoConnect: false, savePreferences: false)
         model.previewReady = true
-        model.status = "Preview ready · 10 seconds from the selected section."
+        model.presentPreviewReady()
         model.stopPreview()
         XCTAssertFalse(model.previewReady)
         XCTAssertEqual(model.status, "Ready to narrate. Review the sections and choose a voice.")
 
         model.outputURL = URL(fileURLWithPath: "/tmp/example.m4b")
         model.previewReady = true
-        model.status = "Preview ready · 10 seconds from the selected section."
+        model.presentPreviewReady()
         model.stopPreview()
         XCTAssertEqual(model.status, "Output location selected. Ready to create your audiobook.")
 
         model.completedURL = model.outputURL
         model.previewReady = true
-        model.status = "Preview ready · 10 seconds from the selected section."
+        model.presentPreviewReady()
         model.stopPreview()
         XCTAssertEqual(model.status, "Your audiobook is ready. Chapters and audio have been verified.")
 
         model.previewReady = true
+        model.presentPreviewReady()
         model.status = "A different operation needs attention."
         model.stopPreview()
         XCTAssertEqual(model.status, "A different operation needs attention.")
@@ -235,6 +236,41 @@ final class TextAndFolderTests: XCTestCase {
         XCTAssertFalse(monitor.canEnable)
         XCTAssertNotNil(monitor.errorMessage)
         XCTAssertEqual(try Data(contentsOf: history), corrupt)
+        monitor.setVoice("af_heart")
+        monitor.setSpeed(1.5)
+        monitor.setCoverStyle(.slate)
+        monitor.setEnabled(false)
+        XCTAssertEqual(try Data(contentsOf: history), corrupt, "Settings changes must never replace an unreadable history")
+    }
+
+    @MainActor
+    func testFailedSnapshotIsRetriedOnTheNextScan() async throws {
+        let root = try temporaryRoot()
+        let sources = root.appendingPathComponent("AutomaticNarration/Sources")
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: sources.path)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let inbox = root.appendingPathComponent("Inbox"), output = root.appendingPathComponent("Audio")
+        try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let monitor = WatchFolderService(manual: BookVoicedModel(autoConnect: false, savePreferences: false),
+                                         dataRoot: root, connectWorker: false)
+        try monitor.setFolder(inbox, input: true)
+        try monitor.setFolder(output, input: false)
+        monitor.setEnabled(true)
+        try Data("First".utf8).write(to: inbox.appendingPathComponent("A.txt"))
+        try Data("Second".utf8).write(to: inbox.appendingPathComponent("B.txt"))
+        try FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: sources.path)
+        let now = Date()
+        await monitor.scanOnce(now: now)
+        await monitor.scanOnce(now: now.addingTimeInterval(4))
+        XCTAssertTrue(monitor.jobs.isEmpty)
+        XCTAssertNotNil(monitor.errorMessage)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: sources.path)
+        await monitor.scanOnce(now: now.addingTimeInterval(8))
+        XCTAssertEqual(monitor.jobs.map(\.sourceName), ["A.txt", "B.txt"], "Files from a failed scan must be queued later")
     }
 
     @MainActor
@@ -283,7 +319,8 @@ final class TextAndFolderTests: XCTestCase {
         let manual = BookVoicedModel(root: root, savePreferences: false)
         let monitor = WatchFolderService(manual: manual, dataRoot: root)
         try await idle(manual, seconds: 30)
-        try await idle(monitor.worker, seconds: 30)
+        let engineConnected = await monitor.engine.connect()
+        XCTAssertTrue(engineConnected, monitor.engine.connectionError ?? "Automatic engine not ready")
         try monitor.setFolder(inbox, input: true)
         try monitor.setFolder(output, input: false)
         monitor.setEnabled(true)
@@ -292,11 +329,11 @@ final class TextAndFolderTests: XCTestCase {
         await monitor.scanOnce(now: now.addingTimeInterval(4))
         let conversion = Task { await monitor.processNextIfPossible() }
         let deadline = Date().addingTimeInterval(30)
-        while (monitor.worker.operation != .converting || monitor.worker.helperProcessID == nil) && Date() < deadline {
+        while (monitor.engine.activity != .converting || monitor.engine.processID == nil) && Date() < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }
-        let automaticPID = try XCTUnwrap(monitor.worker.helperProcessID)
-        XCTAssertEqual(monitor.worker.operation, .converting)
+        let automaticPID = try XCTUnwrap(monitor.engine.processID)
+        XCTAssertEqual(monitor.engine.activity, .converting)
         manual.openBook(foreground)
         while manual.helperProcessID == nil && manual.busy && Date() < deadline {
             try await Task.sleep(for: .milliseconds(5))
@@ -326,7 +363,8 @@ final class TextAndFolderTests: XCTestCase {
         let manual = BookVoicedModel(root: root, savePreferences: false)
         let monitor = WatchFolderService(manual: manual, dataRoot: root)
         try await idle(manual, seconds: 30)
-        try await idle(monitor.worker, seconds: 30)
+        let engineConnected = await monitor.engine.connect()
+        XCTAssertTrue(engineConnected, monitor.engine.connectionError ?? "Automatic engine not ready")
         try monitor.setFolder(inbox, input: true)
         try monitor.setFolder(output, input: false)
         monitor.setCoverStyle(.moss)
@@ -368,7 +406,8 @@ final class TextAndFolderTests: XCTestCase {
         let manual = BookVoicedModel(root: root, savePreferences: false)
         let monitor = WatchFolderService(manual: manual, dataRoot: root)
         try await idle(manual, seconds: 30)
-        try await idle(monitor.worker, seconds: 30)
+        let engineConnected = await monitor.engine.connect()
+        XCTAssertTrue(engineConnected, monitor.engine.connectionError ?? "Automatic engine not ready")
         try monitor.setFolder(inbox, input: true)
         try monitor.setFolder(output, input: false)
         monitor.setEnabled(true)
@@ -379,12 +418,12 @@ final class TextAndFolderTests: XCTestCase {
         let failed = try XCTUnwrap(monitor.jobs.first)
         XCTAssertEqual(failed.state, .failed)
         XCTAssertNotNil(failed.verifiedDigest, failed.message ?? "Missing retained audio")
-        let narrationStarted = monitor.worker.startedAt
+        let narrationStarted = monitor.engine.startedAt
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: output.path)
         monitor.retry(failed.id)
         await monitor.processNextIfPossible()
         XCTAssertEqual(monitor.jobs.first?.state, .completed, monitor.jobs.first?.message ?? "Retry failed")
-        XCTAssertEqual(monitor.worker.startedAt, narrationStarted, "Publication retry must reuse verified audio")
+        XCTAssertEqual(monitor.engine.startedAt, narrationStarted, "Publication retry must reuse verified audio")
         XCTAssertGreaterThan(try Data(contentsOf: output.appendingPathComponent("Recovery.m4b")).count, 1000)
         try await assertArtwork(in: output.appendingPathComponent("Recovery.m4b"))
     }
@@ -437,7 +476,7 @@ final class TextAndFolderTests: XCTestCase {
         try await idle(delegate.model, seconds: 30)
         XCTAssertFalse(delegate.model.showAutomaticNarration)
         XCTAssertEqual(delegate.model.book?.title, "Finder note")
-        try await idle(delegate.monitor.worker, seconds: 30)
+        await delegate.monitor.engine.connect()
     }
 
     @MainActor

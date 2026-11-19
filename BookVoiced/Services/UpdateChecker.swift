@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Observation
 
 struct ReleaseVersion: Comparable {
     private let components: [Int]
@@ -18,29 +19,37 @@ struct ReleaseVersion: Comparable {
 }
 
 @MainActor
-final class UpdateChecker: ObservableObject {
-    @Published private(set) var checking = false
-    private let apiURL = URL(string: "https://api.github.com/repos/claessee/BookVoiced/releases/latest")!
-    private let releasesURL = URL(string: "https://github.com/claessee/BookVoiced/releases/latest")!
-    private let lastCheckKey = "lastUpdateCheck"
-    private var timer: Timer?
+@Observable
+final class UpdateChecker {
+    private(set) var checking = false
+    @ObservationIgnored private let apiURL = URL(string: "https://api.github.com/repos/claessee/BookVoiced/releases/latest")!
+    @ObservationIgnored private let releasesURL = URL(string: "https://github.com/claessee/BookVoiced/releases/latest")!
+    /// The earliest time for the next automatic check: a day after success, a few hours after failure.
+    @ObservationIgnored private let nextCheckKey = "nextUpdateCheck"
+    @ObservationIgnored private var schedule: Task<Void, Never>?
 
     func start() {
         checkIfDue()
-        timer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.checkIfDue() }
+        schedule = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(3600))
+                self?.checkIfDue()
+            }
         }
     }
 
     private func checkIfDue() {
-        let last = UserDefaults.standard.object(forKey: lastCheckKey) as? Date ?? .distantPast
-        if Date().timeIntervalSince(last) >= 24 * 60 * 60 { check(manual: false) }
+        let next = UserDefaults.standard.object(forKey: nextCheckKey) as? Date ?? .distantPast
+        if Date() >= next { check(manual: false) }
+    }
+
+    private func scheduleNextCheck(after interval: TimeInterval) {
+        UserDefaults.standard.set(Date().addingTimeInterval(interval), forKey: nextCheckKey)
     }
 
     func check(manual: Bool) {
         guard !checking else { return }
         checking = true
-        UserDefaults.standard.set(Date(), forKey: lastCheckKey)
         Task {
             defer { checking = false }
             do {
@@ -52,6 +61,7 @@ final class UpdateChecker: ObservableObject {
                 guard let latest = ReleaseVersion(release.tag_name),
                       let currentString = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
                       let current = ReleaseVersion(currentString) else { throw UpdateError.unavailable }
+                scheduleNextCheck(after: 24 * 60 * 60)
                 if latest > current {
                     let alert = NSAlert()
                     alert.messageText = "BookVoiced \(release.tag_name) is available"
@@ -63,6 +73,7 @@ final class UpdateChecker: ObservableObject {
                     showMessage("BookVoiced is up to date", "You have version \(currentString).")
                 }
             } catch {
+                scheduleNextCheck(after: 4 * 60 * 60)
                 if manual {
                     showMessage("Couldn’t check for updates", "Check your internet connection and try again. Updates will be available once the BookVoiced GitHub repository and a release are public.")
                 }

@@ -2,11 +2,11 @@ import AppKit
 import SwiftUI
 
 struct BookHeaderView: View {
-    @ObservedObject var model: BookVoicedModel
+    let model: BookVoicedModel
     var body: some View {
         HStack(spacing: 20) {
             Group {
-                if let value = model.book?.coverBase64, let data = Data(base64Encoded: value), let image = NSImage(data: data) {
+                if let image = model.coverImage {
                     Image(nsImage: image).resizable().scaledToFit()
                 } else {
                     Image(systemName: "book.closed").font(.system(size: 30, weight: .light)).foregroundStyle(Theme.accent)
@@ -50,7 +50,7 @@ struct BookHeaderView: View {
 }
 
 struct BookInspectorView: View {
-    @ObservedObject var model: BookVoicedModel
+    @Bindable var model: BookVoicedModel
     @State private var showAllText = false
     @State private var showNotices = false
 
@@ -118,7 +118,7 @@ struct BookInspectorView: View {
                     }.pickerStyle(.segmented).labelsHidden().frame(width: 114)
                 }.padding(16)
                 Divider()
-                ExtractedTextView(text: displayedText, identity: "\(model.sourceURL?.path ?? ""):\(showAllText ? "all" : String(model.selectedSection ?? 1))")
+                ExtractedTextView(text: displayedText, identity: "\(model.bookRevision):\(showAllText ? "all" : String(model.selectedSection ?? 1))")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Theme.paper)
                 if !model.notices.isEmpty || model.languageNotice != nil {
@@ -142,7 +142,7 @@ struct BookInspectorView: View {
     }
 
     private var displayedText: String {
-        if showAllText { return model.sections.map { "\($0.index). \($0.title)\n\n\($0.text)" }.joined(separator: "\n\n────────\n\n") }
+        if showAllText { return model.fullText }
         return model.section?.text ?? "Reading your text…"
     }
 }

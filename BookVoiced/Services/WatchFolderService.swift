@@ -1,6 +1,6 @@
 import AppKit
-import Combine
 import Foundation
+import Observation
 import ServiceManagement
 
 struct WatchFolderConfiguration: Codable {
@@ -48,43 +48,63 @@ struct WatchFolderState: Codable {
 }
 
 @MainActor
-final class WatchFolderService: ObservableObject {
-    @Published private(set) var configuration = WatchFolderConfiguration()
-    @Published private(set) var jobs: [WatchFolderJob] = []
-    @Published private(set) var isProcessing = false
-    @Published private(set) var isScanning = false
-    @Published private(set) var lastSuccessfulScan: Date?
-    @Published private(set) var status = "Choose an inbox and audio folder to begin."
-    @Published var errorMessage: String?
-    @Published private(set) var activeJobID: UUID?
-    @Published private(set) var launchAtLogin = false
-    @Published private(set) var loginNeedsApproval = false
-    let worker: BookVoicedModel
-    let root: URL
-    private weak var manual: BookVoicedModel?
-    private var loop: Task<Void, Never>?
-    private var workerChanges: AnyCancellable?
-    private var wakeObserver: NSObjectProtocol?
-    private var observations: [String: TextFileObservation] = [:]
-    private var stopping = false
-    private var storageHealthy = true
+@Observable
+final class WatchFolderService {
+    enum Storage { case healthy, unreadable, writeFailed }
 
+    private(set) var configuration = WatchFolderConfiguration()
+    private(set) var jobs: [WatchFolderJob] = []
+    private(set) var isProcessing = false
+    private(set) var isScanning = false
+    private(set) var lastSuccessfulScan: Date?
+    private(set) var status = "Choose an inbox and audio folder to begin."
+    var errorMessage: String?
+    private(set) var activeJobID: UUID?
+    private(set) var launchAtLogin = false
+    private(set) var loginNeedsApproval = false
+    private(set) var storage: Storage = .healthy
+    /// Automatic narration's own lane to the helper; the manual workspace has another.
+    let engine: NarrationEngine
+    let root: URL
+    @ObservationIgnored private weak var manual: BookVoicedModel?
+    @ObservationIgnored private var loop: Task<Void, Never>?
+    @ObservationIgnored private var wakeObserver: NSObjectProtocol?
+    @ObservationIgnored private var observations: [String: TextFileObservation] = [:]
+    @ObservationIgnored private var stopping = false
+
+    var storageHealthy: Bool { storage == .healthy }
     var pendingCount: Int { jobs.filter { [.queued, .converting, .saving].contains($0.state) }.count }
     var failedCount: Int { jobs.filter { $0.state == .failed }.count }
     var canConfigure: Bool { storageHealthy && !isProcessing && !isScanning }
     var canEnable: Bool { configuration.configured && storageHealthy }
     var activeJob: WatchFolderJob? { jobs.first { $0.id == activeJobID } }
+    var isSaving: Bool { activeJob?.state == .saving }
     var menuStatus: String {
         if let activeJob { return "Narrating \(activeJob.sourceName)" }
         if !storageHealthy { return "Automatic narration needs attention" }
+        if engine.connectionError != nil { return "Automatic narration engine unavailable" }
         if configuration.enabled { return "Watching for text · \(pendingCount) queued" }
         return configuration.configured ? "Automatic narration paused" : "Automatic narration not configured"
+    }
+    /// What the active job is doing right now, for the workspace and menu.
+    var activityTitle: String {
+        if isSaving { return "Saving verified audiobook" }
+        switch engine.activity {
+        case .cancelling: return "Stopping safely"
+        case .idle: return "Preparing audiobook"
+        default: return NarrationPhase.label(phase: engine.phase, fallback: engine.activity.rawValue.capitalized)
+        }
+    }
+    var activityDetail: String {
+        guard isProcessing else { return status }
+        if isSaving { return "Saving your verified audiobook…" }
+        return engine.message ?? status
     }
 
     init(manual: BookVoicedModel, dataRoot: URL = EngineConfiguration.defaultDataRoot, connectWorker: Bool = true) {
         self.manual = manual
         root = dataRoot.appendingPathComponent("AutomaticNarration", isDirectory: true)
-        worker = BookVoicedModel(root: dataRoot, autoConnect: connectWorker, savePreferences: false)
+        engine = NarrationEngine(root: dataRoot)
         let file = root.appendingPathComponent("state.json")
         if FileManager.default.fileExists(atPath: file.path) {
             do {
@@ -95,13 +115,17 @@ final class WatchFolderService: ObservableObject {
                 configuration = state.configuration; jobs = state.jobs
                 status = configuration.enabled ? "Waiting for the next folder scan…" : "Automatic narration is paused."
             } catch {
-                storageHealthy = false
-                errorMessage = "The automatic narration history could not be read. It has been preserved. \(error.localizedDescription)"
+                storage = .unreadable
+                errorMessage = "The automatic narration history could not be read. It has been preserved and will not be changed. \(error.localizedDescription)"
                 status = "Automatic narration needs attention."
             }
         }
-        workerChanges = worker.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         refreshLoginStatus()
+        if connectWorker { reconnectEngine() }
+    }
+
+    func reconnectEngine() {
+        Task { await engine.connect() }
     }
 
     func start() {
@@ -132,8 +156,10 @@ final class WatchFolderService: ObservableObject {
 
     func stopForQuit() {
         stop()
-        worker.cancel()
+        engine.cancel()
     }
+
+    func forceStop() { engine.forceStop() }
 
     func chooseFolder(input: Bool) {
         guard canConfigure else { return }
@@ -165,7 +191,7 @@ final class WatchFolderService: ObservableObject {
     }
 
     func setEnabled(_ enabled: Bool) {
-        guard !enabled || canEnable else { return }
+        guard !enabled || canEnable, storage != .unreadable else { return }
         configuration.enabled = enabled
         if saveOrStop() {
             errorMessage = nil
@@ -173,9 +199,16 @@ final class WatchFolderService: ObservableObject {
         }
     }
 
-    func setVoice(_ voice: String) { configuration.voice = voice; _ = saveOrStop() }
-    func setSpeed(_ speed: Double) { configuration.speed = min(max(speed, 0.5), 2); _ = saveOrStop() }
+    func setVoice(_ voice: String) {
+        guard storageHealthy else { return }
+        configuration.voice = voice; _ = saveOrStop()
+    }
+    func setSpeed(_ speed: Double) {
+        guard storageHealthy else { return }
+        configuration.speed = min(max(speed, 0.5), 2); _ = saveOrStop()
+    }
     func setCoverStyle(_ style: FallbackCoverStyle) {
+        guard storageHealthy else { return }
         configuration.coverStyle = style == .automatic ? nil : style
         _ = saveOrStop()
     }
@@ -210,20 +243,25 @@ final class WatchFolderService: ObservableObject {
                 try TextFolderScanner.scan(folder, previous: previous, now: now)
             }.value
             guard configuration.enabled, configuration.inputBookmark == bookmark, !stopping else { return }
-            observations = scan.observations
+            // A file counts as submitted only once its job is saved, so a failure retries it next scan.
+            var updated = scan.observations
+            for file in scan.files { updated[file.name]?.submitted = false }
+            defer { observations = updated }
             for file in scan.files {
                 let identity = TextFileNames.digest(Data((folder.standardizedFileURL.path + "/" + file.name + "\u{0}" + file.digest).utf8))
-                guard !jobs.contains(where: { $0.identity == identity }) else { continue }
-                let job = WatchFolderJob(identity: identity, sourceName: file.name, sourceDigest: file.digest,
-                                         outputBookmark: outputBookmark, voice: configuration.voice, speed: configuration.speed,
-                                         characterCount: file.characterCount, coverStyle: configuration.coverStyle)
-                let destination = snapshotURL(job)
-                try await Task.detached(priority: .utility) {
-                    try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    try file.data.write(to: destination, options: .atomic)
-                }.value
-                jobs.append(job)
-                guard saveOrStop() else { return }
+                if !jobs.contains(where: { $0.identity == identity }) {
+                    let job = WatchFolderJob(identity: identity, sourceName: file.name, sourceDigest: file.digest,
+                                             outputBookmark: outputBookmark, voice: configuration.voice, speed: configuration.speed,
+                                             characterCount: file.characterCount, coverStyle: configuration.coverStyle)
+                    let destination = snapshotURL(job)
+                    try await Task.detached(priority: .utility) {
+                        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+                        try file.data.write(to: destination, options: .atomic)
+                    }.value
+                    jobs.append(job)
+                    guard saveOrStop() else { return }
+                }
+                updated[file.name]?.submitted = true
             }
             if !scan.notices.isEmpty { errorMessage = scan.notices.joined(separator: "\n") }
             if scan.notices.isEmpty { lastSuccessfulScan = now }
@@ -242,8 +280,8 @@ final class WatchFolderService: ObservableObject {
     /// Inspection can stay responsive while automatic narration is running.
     func processNextIfPossible() async {
         guard configuration.enabled, storageHealthy, !stopping, !isProcessing,
-              manual?.busy != true, manual?.previewPlaying != true, worker.engineReady,
-              !worker.busy, let job = jobs.first(where: { $0.state == .queued }) else { return }
+              manual?.busy != true, manual?.previewPlaying != true, engine.ready,
+              !engine.busy, let job = jobs.first(where: { $0.state == .queued }) else { return }
         isProcessing = true; activeJobID = job.id; manual?.backgroundNarrationActive = true
         let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled],
                                                              reason: "Creating a queued audiobook")
@@ -255,36 +293,23 @@ final class WatchFolderService: ObservableObject {
             let source = snapshotURL(job)
             let artifact = artifactURL(job)
             var verifiedDigest = job.verifiedDigest
+            let retained = job.verifiedDigest
             let reusable = await Task.detached(priority: .utility) {
-                if let verifiedDigest, let data = try? Data(contentsOf: artifact) {
-                    return TextFileNames.digest(data) == verifiedDigest
-                }
-                return false
+                guard let retained, let digest = try? TextFileNames.digest(fileAt: artifact) else { return false }
+                return digest == retained
             }.value
             if !reusable {
                 let snapshotDigest = try await Task.detached(priority: .utility) {
-                    TextFileNames.digest(try Data(contentsOf: source))
+                    try TextFileNames.digest(fileAt: source)
                 }.value
                 guard snapshotDigest == job.sourceDigest else { throw failure("The saved input changed. The source file has been preserved; add a new copy to the inbox.") }
                 update(job.id) { $0.state = .converting; $0.message = nil; $0.verifiedDigest = nil }
                 try persist()
                 guard !stopping else { throw failure("Conversion interrupted by quitting.") }
-                worker.openBook(source)
-                await waitForWorker()
+                try await narrate(job, source: source, to: artifact)
                 guard !stopping else { throw failure("Conversion interrupted by quitting.") }
-                guard worker.book != nil, worker.sourceURL == source, worker.errorMessage == nil else {
-                    throw failure(worker.errorMessage ?? "The text could not be inspected.")
-                }
-                guard worker.setFallbackCoverStyle(job.coverStyle ?? .automatic) else {
-                    throw failure(worker.errorMessage ?? "The audiobook cover could not be prepared.")
-                }
-                try FileManager.default.createDirectory(at: artifact.deletingLastPathComponent(), withIntermediateDirectories: true)
-                worker.voice = job.voice; worker.speed = job.speed
-                worker.convert(to: artifact, epub: source, overwrite: true)
-                await waitForWorker()
-                guard worker.completedURL == artifact else { throw failure(worker.errorMessage ?? "Narration was cancelled. Retry this file when ready.") }
                 verifiedDigest = try await Task.detached(priority: .utility) {
-                    TextFileNames.digest(try Data(contentsOf: artifact))
+                    try TextFileNames.digest(fileAt: artifact)
                 }.value
                 update(job.id) { $0.verifiedDigest = verifiedDigest }
                 try persist()
@@ -297,14 +322,15 @@ final class WatchFolderService: ObservableObject {
             defer { withExtendedLifetime(outputAccess) {} }
             let outputFolder = outputAccess.url
             let planned = jobs.first(where: { $0.id == job.id })?.plannedOutputName
+            let sourceName = job.sourceName
             let destination = try await Task.detached(priority: .utility) {
-                try Self.destination(in: outputFolder, sourceName: job.sourceName, planned: planned, digest: verifiedDigest)
+                try Self.destination(in: outputFolder, sourceName: sourceName, planned: planned, digest: verifiedDigest)
             }.value
             update(job.id) { $0.plannedOutputName = destination.lastPathComponent }
             try persist() // Persist the destination before publishing so recovery can recognize its own output.
             try await Task.detached(priority: .utility) {
                 if FileManager.default.fileExists(atPath: destination.path),
-                   TextFileNames.digest(try Data(contentsOf: destination)) == verifiedDigest { return }
+                   try TextFileNames.digest(fileAt: destination) == verifiedDigest { return }
                 try SandboxDocuments.publish(artifact, to: destination, overwrite: false)
             }.value
             await AudiobookArtwork.applyFinderIcon(to: destination)
@@ -314,10 +340,33 @@ final class WatchFolderService: ObservableObject {
             try? FileManager.default.removeItem(at: artifact)
             status = "Ready: \(destination.lastPathComponent)"
         } catch {
-            update(job.id) { $0.state = stopping ? .queued : .failed; $0.message = error.localizedDescription }
+            let cancelled = (error as? NarrationFailure)?.cancelled == true
+            let message = cancelled ? "Narration was cancelled. Retry this file when ready." : error.localizedDescription
+            update(job.id) { $0.state = stopping ? .queued : .failed; $0.message = message }
             _ = saveOrStop()
             status = stopping ? "Queued for the next launch." : "\(job.sourceName) needs attention."
         }
+    }
+
+    /// Inspects an immutable snapshot and narrates it into the job's container artifact.
+    private func narrate(_ job: WatchFolderJob, source: URL, to artifact: URL) async throws {
+        let imported = try SandboxDocuments.importBook(source, into: engine.root)
+        defer { try? FileManager.default.removeItem(at: imported.deletingLastPathComponent()) }
+        let book = try await engine.inspect(imported)
+        guard !stopping else { throw failure("Conversion interrupted by quitting.") }
+        var cover: URL?
+        if book.coverBase64 == nil {
+            do {
+                cover = try AudiobookArtwork.writeFallbackCover(
+                    for: book, defaultTitle: source.deletingPathExtension().lastPathComponent,
+                    style: job.coverStyle ?? .automatic, beside: imported).url
+            } catch {
+                throw failure("The audiobook cover could not be prepared: \(error.localizedDescription)")
+            }
+        }
+        let staged = try await engine.convert(imported, voice: job.voice, speed: job.speed, ignoring: [], fallbackCover: cover)
+        try FileManager.default.createDirectory(at: artifact.deletingLastPathComponent(), withIntermediateDirectories: true)
+        _ = try FileManager.default.replaceItemAt(artifact, withItemAt: staged)
     }
 
     func retry(_ id: UUID) {
@@ -326,7 +375,7 @@ final class WatchFolderService: ObservableObject {
         _ = saveOrStop()
     }
 
-    func cancelActive() { worker.cancel() }
+    func cancelActive() { engine.cancel() }
 
     func reveal(_ job: WatchFolderJob) {
         guard let path = job.completedPath else { return }
@@ -344,10 +393,6 @@ final class WatchFolderService: ObservableObject {
         } catch { errorMessage = error.localizedDescription }
     }
 
-    private func waitForWorker() async {
-        while worker.busy { try? await Task.sleep(for: .milliseconds(100)) }
-    }
-
     private func snapshotURL(_ job: WatchFolderJob) -> URL {
         root.appendingPathComponent("Sources/\(job.id.uuidString)", isDirectory: true).appendingPathComponent(job.sourceName)
     }
@@ -362,6 +407,10 @@ final class WatchFolderService: ObservableObject {
     }
 
     private func persist() throws {
+        // Never replace a history this version could not read; it holds deduplication and grants.
+        guard storage != .unreadable else {
+            throw failure("The automatic narration history could not be read, so it has not been changed.")
+        }
         do {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -369,7 +418,7 @@ final class WatchFolderService: ObservableObject {
             let state = WatchFolderState(configuration: configuration, jobs: jobs)
             try encoder.encode(state).write(to: root.appendingPathComponent("state.json"), options: .atomic)
         } catch {
-            storageHealthy = false
+            storage = .writeFailed
             configuration.enabled = false
             throw error
         }
@@ -387,7 +436,7 @@ final class WatchFolderService: ObservableObject {
         if let planned {
             let url = folder.appendingPathComponent(planned)
             if !FileManager.default.fileExists(atPath: url.path) { return url }
-            if TextFileNames.digest(try Data(contentsOf: url)) == digest { return url }
+            if try TextFileNames.digest(fileAt: url) == digest { return url }
         }
         let title = URL(fileURLWithPath: sourceName).deletingPathExtension().lastPathComponent
         var number = 1

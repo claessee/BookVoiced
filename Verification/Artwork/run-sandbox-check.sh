@@ -12,9 +12,10 @@ ditto "$APP" "$HARNESS"
 mkdir -p "$HARNESS/Contents/Resources/TestFixtures"
 cp build/portable/covered-fixture.epub "$HARNESS/Contents/Resources/TestFixtures/"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier studio.klarhet.bookvoiced.artwork-verification.$(basename "$WORK")" "$HARNESS/Contents/Info.plist"
-xcrun swiftc -parse-as-library -target arm64-apple-macos15.6 \
+xcrun swiftc -parse-as-library -swift-version 6 -target arm64-apple-macos15.6 \
   -module-cache-path build/ArtworkHarnessModuleCache \
   BookVoiced/Services/EngineConfiguration.swift BookVoiced/Services/ConverterSession.swift \
+  BookVoiced/Services/NarrationEngine.swift \
   BookVoiced/Services/TextFileSupport.swift BookVoiced/Services/AudiobookArtwork.swift \
   BookVoiced/Models/ConverterEvent.swift BookVoiced/Models/BookVoicedModel.swift \
   "$PROJECT/Verification/Artwork/ArtworkSandboxHarness.swift" \

@@ -15,7 +15,7 @@ struct BookVoicedApp: App {
 }
 
 struct BookVoicedCommands: Commands {
-    @ObservedObject var model: BookVoicedModel
+    let model: BookVoicedModel
     let showWorkspace: (Bool) -> Void
 
     var body: some Commands {
@@ -69,19 +69,17 @@ final class BookVoicedDelegate: NSObject, NSApplicationDelegate {
         model.openBook(url)
     }
 
-    func application(_ sender: NSApplication, openFiles filenames: [String]) {
-        guard let filename = filenames.first else { sender.reply(toOpenOrPrint: .failure); return }
-        showWindow(false)
-        model.openBook(URL(fileURLWithPath: filename))
-        sender.reply(toOpenOrPrint: .success)
-    }
-
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showWindow(model.showAutomaticNarration)
         return true
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if monitor.isSaving && model.operation != .saving {
+            showAlert("An automatic audiobook is being saved.",
+                      "Please wait for saving to finish before quitting. It continues in the background.")
+            return .terminateCancel
+        }
         if model.busy {
             guard model.requestQuit() else { return .terminateCancel }
         } else if monitor.isProcessing {
@@ -93,9 +91,20 @@ final class BookVoicedDelegate: NSObject, NSApplicationDelegate {
         }
         Task {
             let stopped = await Self.stopForQuit(model: model, monitor: monitor)
+            if !stopped {
+                showAlert("BookVoiced could not stop in time.",
+                          "Narration or saving is still finishing. Try quitting again in a moment.")
+            }
             sender.reply(toApplicationShouldTerminate: stopped)
         }
         return .terminateLater
+    }
+
+    private func showAlert(_ title: String, _ detail: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        alert.runModal()
     }
 
     static func stopForQuit(model: BookVoicedModel, monitor: WatchFolderService) async -> Bool {
@@ -104,10 +113,10 @@ final class BookVoicedDelegate: NSObject, NSApplicationDelegate {
         model.cancel()
         let deadline = ContinuousClock.now + .seconds(5)
         let escalation = ContinuousClock.now + .seconds(2)
-        while model.busy || monitor.isProcessing || monitor.worker.busy {
+        while model.busy || monitor.isProcessing || monitor.engine.busy {
             if ContinuousClock.now >= escalation {
                 model.forceStop()
-                monitor.worker.forceStop()
+                monitor.forceStop()
             }
             if ContinuousClock.now >= deadline { return false }
             try? await Task.sleep(for: .milliseconds(50))

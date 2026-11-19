@@ -53,7 +53,7 @@ final class ConverterSessionTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("cancel-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let input = try XCTUnwrap(Bundle.main.resourceURL?.appendingPathComponent("TestFixtures/covered-fixture.epub"))
-        let specification = try EngineConfiguration(root: root, useBundled: true).launch([
+        let specification = try EngineConfiguration(root: root).launch([
             "preview", input.path, "--chapter", "1", "--voice", "bm_george",
             "--output", root.appendingPathComponent("preview.wav").path, "--json-progress"
         ])
@@ -90,6 +90,34 @@ final class ConverterSessionTests: XCTestCase {
         while kill(pid, 0) == 0 && Date() < deadline { usleep(20_000) }
         XCTAssertEqual(kill(pid, 0), -1, "A helper descendant survived force-stop")
         XCTAssertEqual(errno, ESRCH)
+    }
+
+    func testDescendantHoldingPipesCannotDelayCompletion() throws {
+        let done = expectation(description: "finished despite a lingering child")
+        let session = ConverterSession()
+        // The child inherits stdout and stderr; it must not keep the session waiting after the helper exits.
+        let script = #"/bin/sleep 60 & printf '{"event":"progress","message":"%s"}\n' "$!"; printf '%s\n' '{"event":"complete"}'"#
+        let spec = LaunchSpecification(executable: URL(fileURLWithPath: "/bin/zsh"), arguments: ["-c", script], directory: FileManager.default.temporaryDirectory, environment: ProcessInfo.processInfo.environment)
+        let childPID = ProcessIDRecorder()
+        session.start(spec, onEvent: { event in
+            if let message = event.message, let pid = Int32(message) { childPID.value = pid }
+        }, onFinish: { result in
+            XCTAssertEqual(result.status, 0)
+            XCTAssertFalse(result.cancelled)
+            done.fulfill()
+        })
+        wait(for: [done], timeout: 5)
+        let pid = try XCTUnwrap(childPID.value)
+        defer { kill(pid, SIGKILL) }
+        XCTAssertEqual(kill(pid, 0), -1, "A helper descendant survived the helper's exit")
+    }
+
+    func testStreamingDigestMatchesInMemoryDigest() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("digest-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let data = Data((0..<3_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        try data.write(to: file)
+        XCTAssertEqual(try TextFileNames.digest(fileAt: file), TextFileNames.digest(data))
     }
 
     func testCancelBeforeLaunchFinishesOnce() {

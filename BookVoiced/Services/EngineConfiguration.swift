@@ -9,8 +9,6 @@ struct LaunchSpecification: Sendable {
 
 struct EngineConfiguration: Sendable {
     let root: URL
-    var useBundled = false
-    var python: URL { root.appendingPathComponent(".venv/bin/python") }
     static var bundledExecutable: URL {
         Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/BookVoicedEngine.app/Contents/MacOS/bookvoiced-engine")
     }
@@ -22,48 +20,38 @@ struct EngineConfiguration: Sendable {
             .appendingPathComponent("BookVoiced", isDirectory: true)
     }
 
+    /// The sandbox only authorizes executing the helper bundled inside the app.
     func launch(_ arguments: [String]) throws -> LaunchSpecification {
+        guard Self.hasBundledEngine, let resources = Bundle.main.resourceURL else {
+            throw EngineError.missingBundledEngine
+        }
         let workingDirectory = root.appendingPathComponent("jobs")
         try FileManager.default.createDirectory(at: workingDirectory, withIntermediateDirectories: true)
         var environment = ProcessInfo.processInfo.environment
-        for key in Array(environment.keys) where key.hasPrefix("PYTHON") || key.hasPrefix("EPUB_TO_M4B_") {
+        for key in Array(environment.keys) where key.hasPrefix("PYTHON") || key.hasPrefix("EPUB_TO_M4B_")
+            || key.hasPrefix("PHONEMIZER_") || key.hasPrefix("ESPEAK_") {
             environment.removeValue(forKey: key)
         }
         environment["EPUB_TO_M4B_HOME"] = root.path
         environment["PYTHONUNBUFFERED"] = "1"
         environment["PYTHONNOUSERSITE"] = "1"
-        if useBundled {
-            guard Self.hasBundledEngine, let resources = Bundle.main.resourceURL else {
-                throw EngineError.missingBundledEngine
-            }
-            for key in Array(environment.keys) where key.hasPrefix("PHONEMIZER_") || key.hasPrefix("ESPEAK_") {
-                environment.removeValue(forKey: key)
-            }
-            environment["EPUB_TO_M4B_MODELS"] = resources.appendingPathComponent("Models").path
-            environment["EPUB_TO_M4B_BIN"] = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/Tools").path
-            environment["PATH"] = "/usr/bin:/bin"
-            return LaunchSpecification(executable: Self.bundledExecutable, arguments: arguments,
-                                       directory: workingDirectory, environment: environment)
-        }
-        // User-selected access does not authorize executing an external Python runtime.
-        throw EngineError.externalEngineUnavailable
+        environment["EPUB_TO_M4B_MODELS"] = resources.appendingPathComponent("Models").path
+        environment["EPUB_TO_M4B_BIN"] = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/Tools").path
+        environment["PATH"] = "/usr/bin:/bin"
+        return LaunchSpecification(executable: Self.bundledExecutable, arguments: arguments,
+                                   directory: workingDirectory, environment: environment)
     }
 }
 
 enum EngineError: LocalizedError {
-    case missingPython, missingConverter, missingBundledEngine, externalEngineUnavailable
+    case missingBundledEngine
     var errorDescription: String? {
-        switch self {
-        case .missingPython: return "The local engine environment is missing. Select your epub-to-m4b folder after running its setup.sh."
-        case .missingConverter: return "The converter resources are missing from this app. Rebuild BookVoiced with its Xcode project."
-        case .missingBundledEngine: return "The bundled narration engine is missing. Reinstall BookVoiced."
-        case .externalEngineUnavailable: return "This sandboxed build requires the included narration engine. Rebuild with BOOKVOICED_BUNDLE_ENGINE=YES."
-        }
+        "The bundled narration engine is missing. Reinstall BookVoiced."
     }
 }
 
 /// Retain the panel/drop grant while the app reads or publishes a document.
-final class DocumentAccess {
+final class DocumentAccess: Sendable {
     let url: URL
     private let scoped: Bool
     init(_ url: URL) {

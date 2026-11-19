@@ -1,8 +1,8 @@
 import SwiftUI
 
 struct BookVoicedWindow: View {
-    @ObservedObject var model: BookVoicedModel
-    @ObservedObject var monitor: WatchFolderService
+    @Bindable var model: BookVoicedModel
+    let monitor: WatchFolderService
     @State private var dropTargeted = false
     @State private var confirmClosePastedText = false
     var body: some View {
@@ -111,8 +111,8 @@ struct BookVoicedWindow: View {
 }
 
 struct WorkspaceHeader: View {
-    @ObservedObject var model: BookVoicedModel
-    @ObservedObject var monitor: WatchFolderService
+    @Bindable var model: BookVoicedModel
+    let monitor: WatchFolderService
 
     private var statusColor: Color {
         if monitor.errorMessage != nil { return .orange }
@@ -129,7 +129,7 @@ struct WorkspaceHeader: View {
             }.pickerStyle(.segmented).labelsHidden().frame(width: 340)
             Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 5) {
-                Toggle("Monitor folder", isOn: Binding(get: { monitor.configuration.enabled }, set: monitor.setEnabled))
+                Toggle("Monitor folder", isOn: Binding(get: { monitor.configuration.enabled }, set: { monitor.setEnabled($0) }))
                     .toggleStyle(.switch).controlSize(.small)
                     .disabled(!monitor.canEnable && !monitor.configuration.enabled)
                     .accessibilityIdentifier("monitorFolderToggle")
@@ -162,30 +162,29 @@ struct WorkspaceModeHeading: View {
 }
 
 struct EngineSetupView: View {
-    @ObservedObject var model: BookVoicedModel
+    let model: BookVoicedModel
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Label("Local engine", systemImage: "desktopcomputer").font(.system(size: 23, weight: .medium))
-            Text(model.usesBundledEngine ? "Python, FFmpeg, and all English voice models are included in BookVoiced. Narration works offline." : "Connect BookVoiced to your prepared converter folder. Your voices, models, and resumable speech chunks stay there.")
+            Text("Python, FFmpeg, and all English voice models are included in BookVoiced. Narration works offline.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            if !model.usesBundledEngine { Text("Choose the epub-to-m4b folder containing .venv. If it is not prepared yet, run setup.sh in that folder first. FFmpeg and ffprobe are also required.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
-            if let root = model.engineRoot {
-                Text(root.path).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
-                    .padding(12).frame(maxWidth: .infinity, alignment: .leading).card()
+            Text(model.engineRoot.path).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                .padding(12).frame(maxWidth: .infinity, alignment: .leading).card()
+            if model.engineReady {
+                Label("\(model.voices.count) voices ready", systemImage: "checkmark.circle").foregroundStyle(Theme.accent)
+            } else if let error = model.errorMessage {
+                Text(error).font(.caption).foregroundStyle(.orange).textSelection(.enabled)
             }
-            if let error = model.errorMessage { Text(error).font(.caption).foregroundStyle(.orange).textSelection(.enabled) }
-            Text(model.usesBundledEngine ? "Previews and resumable jobs are saved in this folder. The application and its models stay unchanged." : "The first narration downloads the voice model if needed. Book text is processed locally.")
+            Text("Previews and resumable jobs are saved in this folder. The application and its models stay unchanged.")
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
-                if EngineConfiguration.hasBundledEngine && !model.usesBundledEngine {
-                    Button("Use Included Engine") { model.connectEngine(EngineConfiguration.defaultDataRoot, bundled: true) }.disabled(model.busy)
+                if !model.engineReady {
+                    Button("Try Again", action: model.connectEngine).disabled(model.busy)
                 }
-                if !model.usesBundledEngine { Button("Choose Engine Folder…", action: model.chooseEngine).disabled(model.busy) }
                 if model.operation == .connecting { ProgressView().controlSize(.small) }
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).disabled(model.busy)
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).disabled(model.operation == .connecting)
             }
         }.padding(28).frame(width: 460)
     }
