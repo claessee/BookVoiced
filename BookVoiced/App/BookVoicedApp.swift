@@ -59,9 +59,9 @@ final class BookVoicedDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
         model.showAutomaticNarration = automatic
         if workspaceWindow == nil {
             let minimum = BookVoicedWindow.minimumSize
-            let visible = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1180, height: 840)
-            let size = NSSize(width: max(minimum.width, min(1180, visible.width - 40)),
-                              height: max(minimum.height, min(840, visible.height - 40)))
+            let visible = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1100, height: 760)
+            let size = NSSize(width: max(minimum.width, min(1100, visible.width - 40)),
+                              height: max(minimum.height, min(760, visible.height - 40)))
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                                   backing: .buffered, defer: false)
@@ -77,7 +77,8 @@ final class BookVoicedDelegate: NSObject, NSApplicationDelegate, NSWindowDelegat
             hosting.sceneBridgingOptions = [.toolbars]
             window.contentView = hosting
             window.center()
-            window.setFrameAutosaveName("BookVoicedWorkspace")
+            // Renamed when the default size changed, so earlier saved frames are not reused.
+            window.setFrameAutosaveName("BookVoicedWorkspace2")
             workspaceWindow = window
         }
         // A visible workspace behaves like a regular app: Dock icon, Cmd-Tab and the app menu.

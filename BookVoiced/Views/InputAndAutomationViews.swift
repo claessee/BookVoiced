@@ -84,86 +84,98 @@ struct AutomaticNarrationView: View {
         VStack(alignment: .leading, spacing: 16) {
             WorkspaceModeHeading(title: "Automatic narration", detail: "Save text to your inbox and collect a ready-to-listen audiobook.")
             HStack(alignment: .top, spacing: 18) {
+                // Folders, then live status, fill the column beside the settings card.
                 VStack(spacing: 12) {
                     folderRow("Text inbox", path: monitor.configuration.inputPath, input: true)
                     folderRow("Audio folder", path: monitor.configuration.outputPath, input: false)
+                    if let error = monitor.errorMessage {
+                        HStack(alignment: .top) {
+                            Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
+                            Text(error).font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                            Spacer()
+                            Button { monitor.errorMessage = nil } label: { Image(systemName: "xmark") }.buttonStyle(.plain)
+                                .accessibilityLabel("Dismiss error")
+                        }.padding(14).background(Color.orange.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+                    }
+                    activity
                 }.frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .leading, spacing: 15) {
-                    Eyebrow(text: "Automatic narration settings")
-                    VStack(alignment: .leading, spacing: 15) {
-                        if !monitor.engine.voices.isEmpty {
-                            Picker("Voice", selection: Binding(get: { monitor.configuration.voice }, set: { monitor.setVoice($0) })) {
-                                ForEach(monitor.engine.voices) { voice in Text(voice.name).tag(voice.id) }
-                            }.accessibilityIdentifier("automaticVoicePicker")
-                        } else if let error = monitor.engine.connectionError {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(error).font(.caption).foregroundStyle(.orange).textSelection(.enabled)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                Button("Try Again") { monitor.reconnectEngine() }.disabled(monitor.engine.busy)
-                            }
-                        } else { Text("Connecting the included voices…").foregroundStyle(.secondary) }
-                        HStack {
-                            Text("Pace")
-                            Slider(value: Binding(get: { monitor.configuration.speed }, set: { monitor.setSpeed($0) }), in: 0.5...2, step: 0.1)
-                                .accessibilityLabel("Automatic narration pace")
-                            Text(monitor.configuration.speed.formatted(.number.precision(.fractionLength(1))) + "×")
-                                .monospacedDigit().frame(width: 40)
-                        }
-                        Picker("Cover style", selection: Binding(get: { monitor.configuration.coverStyle ?? .automatic }, set: { monitor.setCoverStyle($0) })) {
-                            ForEach(FallbackCoverStyle.allCases) { style in Text(style.title).tag(style) }
-                        }.accessibilityIdentifier("automaticCoverStylePicker")
-                    }.disabled(!monitor.storageHealthy)
-                    Text("Applies to new files without a cover.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Text("M4B · English narration · One chapter per text file").font(.caption).foregroundStyle(.secondary)
-                    Divider()
-                    Toggle("Launch BookVoiced at login", isOn: Binding(get: { monitor.launchAtLogin }, set: { monitor.setLaunchAtLogin($0) }))
-                    if monitor.loginNeedsApproval {
-                        Button("Allow BookVoiced in Login Items…", action: SMAppService.openSystemSettingsLoginItems)
+                settings
+            }
+            history.frame(minHeight: 150).card()
+        }.padding(.horizontal, 24).padding(.top, 12).padding(.bottom, 24).onAppear { monitor.refreshLoginStatus() }
+    }
+
+    private var settings: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Eyebrow(text: "Automatic narration settings")
+            VStack(alignment: .leading, spacing: 12) {
+                if !monitor.engine.voices.isEmpty {
+                    Picker("Voice", selection: Binding(get: { monitor.configuration.voice }, set: { monitor.setVoice($0) })) {
+                        ForEach(monitor.engine.voices) { voice in Text(voice.name).tag(voice.id) }
+                    }.accessibilityIdentifier("automaticVoicePicker")
+                } else if let error = monitor.engine.connectionError {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(error).font(.callout).foregroundStyle(.orange).textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button("Try Again") { monitor.reconnectEngine() }.disabled(monitor.engine.busy)
                     }
-                    Text("Closing this window keeps BookVoiced in the menu bar. The Mac must be awake to begin new conversions; the queue catches up after sleep or relaunch.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }.padding(20).frame(width: 360, alignment: .leading).card()
-            }
-            if let error = monitor.errorMessage {
-                HStack(alignment: .top) {
-                    Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
-                    Text(error).font(.caption).textSelection(.enabled)
-                    Spacer()
-                    Button { monitor.errorMessage = nil } label: { Image(systemName: "xmark") }.buttonStyle(.plain)
-                }.padding(14).background(Color.orange.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
-            }
-            HStack(alignment: .center, spacing: 12) {
-                Image(systemName: monitor.isProcessing ? "waveform" : "checkmark.circle")
-                    .foregroundStyle(monitor.configuration.enabled || monitor.isProcessing ? Theme.accent : Color.secondary)
+                } else { Text("Connecting the included voices…").foregroundStyle(.secondary) }
+                HStack {
+                    Text("Pace")
+                    Slider(value: Binding(get: { monitor.configuration.speed }, set: { monitor.setSpeed($0) }), in: 0.5...2, step: 0.1)
+                        .accessibilityLabel("Automatic narration pace")
+                    Text(monitor.configuration.speed.formatted(.number.precision(.fractionLength(1))) + "×")
+                        .monospacedDigit().frame(width: 40)
+                }
                 VStack(alignment: .leading, spacing: 4) {
-                    if monitor.isProcessing {
-                        Text(monitor.activityTitle)
-                            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    }
-                    Text(monitor.activityDetail).font(.system(size: 12)).lineLimit(2)
-                    if let lastScan = monitor.lastSuccessfulScan {
-                        HStack(spacing: 4) {
-                            Text("Last successful check:")
-                            Text(lastScan, style: .time)
-                        }.font(.caption2).foregroundStyle(.secondary)
-                    }
+                    Picker("Cover style", selection: Binding(get: { monitor.configuration.coverStyle ?? .automatic }, set: { monitor.setCoverStyle($0) })) {
+                        ForEach(FallbackCoverStyle.allCases) { style in Text(style.title).tag(style) }
+                    }.accessibilityIdentifier("automaticCoverStylePicker")
+                    Text("For files without a cover · M4B, one chapter per text file")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer()
+            }.disabled(!monitor.storageHealthy)
+            Divider()
+            Toggle("Launch BookVoiced at login", isOn: Binding(get: { monitor.launchAtLogin }, set: { monitor.setLaunchAtLogin($0) }))
+            if monitor.loginNeedsApproval {
+                Button("Allow BookVoiced in Login Items…", action: SMAppService.openSystemSettingsLoginItems)
+            }
+            Text("Runs from the menu bar when this window is closed. The queue catches up after sleep or relaunch.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .help("The Mac must be awake to begin new conversions.")
+        }.padding(18).frame(width: 360, alignment: .leading).card()
+    }
+
+    private var activity: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: monitor.isProcessing ? "waveform" : "checkmark.circle")
+                .foregroundStyle(monitor.configuration.enabled || monitor.isProcessing ? Theme.accent : Color.secondary)
+            VStack(alignment: .leading, spacing: 4) {
                 if monitor.isProcessing {
-                    if !monitor.isSaving, let progress = monitor.engine.progress {
-                        ProgressView(value: progress).tint(Theme.accent).frame(width: 100)
-                    }
-                    else { ProgressView().controlSize(.small) }
-                    Button("Cancel Current", action: monitor.cancelActive)
-                        .disabled(!monitor.engine.busy || monitor.engine.activity == .cancelling)
+                    Text(monitor.activityTitle)
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 }
-                if monitor.failedCount > 0 {
-                    Text("\(monitor.failedCount) need attention").font(.caption).foregroundStyle(.orange)
+                Text(monitor.activityDetail).font(.system(size: 12)).lineLimit(2)
+                if let lastScan = monitor.lastSuccessfulScan {
+                    HStack(spacing: 4) {
+                        Text("Last successful check:")
+                        Text(lastScan, style: .time)
+                    }.font(.caption).foregroundStyle(.secondary)
                 }
             }
-            history.card()
-        }.padding(24).onAppear { monitor.refreshLoginStatus() }
+            Spacer()
+            if monitor.isProcessing {
+                if !monitor.isSaving, let progress = monitor.engine.progress {
+                    ProgressView(value: progress).tint(Theme.accent).frame(width: 100)
+                }
+                else { ProgressView().controlSize(.small) }
+                Button("Cancel Current", action: monitor.cancelActive)
+                    .disabled(!monitor.engine.busy || monitor.engine.activity == .cancelling)
+            }
+            if monitor.failedCount > 0 {
+                Text("\(monitor.failedCount) need attention").font(.caption).foregroundStyle(.orange)
+            }
+        }.padding(.horizontal, 6).padding(.top, 4)
     }
 
     private var history: some View {
@@ -180,7 +192,7 @@ struct AutomaticNarrationView: View {
                         VStack(alignment: .leading, spacing: 5) {
                             Text(job.sourceName).fontWeight(.medium)
                             Text(job.message ?? job.completedPath ?? "\(voiceName(job.voice)) · \(job.speed.formatted())×")
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(3).textSelection(.enabled)
+                                .font(.callout).foregroundStyle(.secondary).lineLimit(3).textSelection(.enabled)
                             if let characters = job.characterCount {
                                 ListeningEstimate(characters: characters, speed: job.speed)
                             }
@@ -240,10 +252,10 @@ struct AutomaticNarrationView: View {
                 }
                 if path.isEmpty {
                     Text(input ? "Choose where text files arrive" : "Choose where audiobooks are saved")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.callout).foregroundStyle(.secondary)
                 } else {
                     Button { monitor.revealFolder(input: input) } label: {
-                        Text(path).font(.caption).lineLimit(2).multilineTextAlignment(.leading)
+                        Text(path).font(.callout).lineLimit(2).multilineTextAlignment(.leading)
                     }.buttonStyle(.plain).foregroundStyle(.secondary).help(path)
                 }
             }
