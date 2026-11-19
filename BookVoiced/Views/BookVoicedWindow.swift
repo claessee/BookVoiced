@@ -1,16 +1,22 @@
 import SwiftUI
 
 struct BookVoicedWindow: View {
+    /// The one minimum content size for the workspace, shared with the hosting window.
+    /// It fits a 13-inch MacBook Air at its larger-text display setting.
+    static let minimumSize = NSSize(width: 960, height: 640)
+
     @Bindable var model: BookVoicedModel
     let monitor: WatchFolderService
     @State private var dropTargeted = false
     @State private var confirmClosePastedText = false
     var body: some View {
-        VStack(spacing: 0) {
-            WorkspaceHeader(model: model, monitor: monitor)
+        Group {
             if model.showAutomaticNarration { AutomaticNarrationView(monitor: monitor) }
             else { manualWorkspace }
-        }.background(Theme.canvas).tint(Theme.controlAccent).frame(minWidth: 1000, minHeight: 750)
+        }
+        .frame(minWidth: Self.minimumSize.width, minHeight: Self.minimumSize.height)
+        .background(Theme.canvas.ignoresSafeArea()).tint(Theme.controlAccent)
+        .toolbar { WorkspaceToolbar(model: model, monitor: monitor) }
             .sheet(isPresented: $model.showTextEditor) { TextImportView(model: model) }
             .alert("Close pasted text?", isPresented: $confirmClosePastedText) {
                 Button("Close Text", role: .destructive) { model.closeBook() }
@@ -23,7 +29,7 @@ struct BookVoicedWindow: View {
     private var manualWorkspace: some View {
         VStack(spacing: 18) {
             HStack(alignment: .center) {
-                WorkspaceModeHeading(title: "Create an audiobook", detail: "Choose a file or text, then make it your own.")
+                WorkspaceModeHeading(title: "Create an audiobook", detail: "Choose a file or text, then pick a voice and pace.")
                 Spacer()
                 if model.sourceURL != nil {
                     Button {
@@ -48,8 +54,7 @@ struct BookVoicedWindow: View {
             }
             StatusView(model: model).fixedSize(horizontal: false, vertical: true).layoutPriority(1)
         }
-        .padding(24).background(Theme.canvas)
-        .frame(minWidth: 1000, minHeight: 750)
+        .padding(.horizontal, 24).padding(.top, 12).padding(.bottom, 20)
         .overlay {
             if dropTargeted { RoundedRectangle(cornerRadius: 16).stroke(Theme.accent, style: StrokeStyle(lineWidth: 2, dash: [8])).padding(12).allowsHitTesting(false) }
         }
@@ -80,10 +85,10 @@ struct BookVoicedWindow: View {
             Button { model.showTextEditor = true } label: { Label("Paste Text…", systemImage: "doc.on.clipboard") }
                 .controlSize(.large).disabled(model.busy || !model.engineReady).accessibilityIdentifier("pasteTextButton")
             }
-            Text("or drop an EPUB or .txt file here").font(.caption).foregroundStyle(.tertiary)
+            Text("or drop an EPUB or .txt file here").font(.callout).foregroundStyle(.secondary)
             automaticShortcut
             Text("EPUB & plain text · English voices · Narration runs on your Mac")
-                .font(.system(size: 11)).foregroundStyle(.tertiary)
+                .font(.caption).foregroundStyle(.secondary)
             Text("Close this window to keep BookVoiced running in the menu bar.")
                 .font(.caption).foregroundStyle(.secondary)
             if !model.engineReady {
@@ -110,42 +115,56 @@ struct BookVoicedWindow: View {
     }
 }
 
-struct WorkspaceHeader: View {
+struct WorkspaceToolbar: ToolbarContent {
     @Bindable var model: BookVoicedModel
     let monitor: WatchFolderService
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            Picker("Workspace mode", selection: $model.showAutomaticNarration) {
+                Text("Convert a file or text").tag(false)
+                Text("Automatic narration").tag(true)
+            }.pickerStyle(.segmented).labelsHidden().frame(width: 340)
+        }
+        ToolbarItem(placement: .primaryAction) {
+            MonitorStatus(monitor: monitor, showsSwitch: model.showAutomaticNarration)
+        }
+    }
+}
+
+/// Monitoring status for the toolbar. The switch appears only in Automatic Narration;
+/// in the manual workspace the status alone is shown.
+struct MonitorStatus: View {
+    let monitor: WatchFolderService
+    let showsSwitch: Bool
 
     private var statusColor: Color {
         if monitor.errorMessage != nil { return .orange }
         return monitor.configuration.enabled ? Theme.controlAccent : .secondary
     }
 
+    private var statusText: String {
+        if monitor.errorMessage != nil { return "Needs attention" }
+        if monitor.configuration.enabled { return "Monitoring on" }
+        return monitor.configuration.configured ? "Monitoring paused" : "Monitoring not set up"
+    }
+
     var body: some View {
-        HStack(spacing: 20) {
-            Label("BookVoiced", systemImage: "book.pages")
-                .font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.accent)
-            Picker("Workspace mode", selection: $model.showAutomaticNarration) {
-                Text("Convert a file or text").tag(false)
-                Text("Automatic narration").tag(true)
-            }.pickerStyle(.segmented).labelsHidden().frame(width: 340)
-            Spacer(minLength: 0)
-            VStack(alignment: .trailing, spacing: 5) {
+        HStack(spacing: 10) {
+            HStack(spacing: 5) {
+                Circle().fill(statusColor).frame(width: 7, height: 7).accessibilityHidden(true)
+                Text(statusText)
+                Text("·")
+                Text("\(monitor.pendingCount) pending").accessibilityIdentifier("pendingCount")
+            }.font(.callout).foregroundStyle(statusColor)
+            if showsSwitch {
                 Toggle("Monitor folder", isOn: Binding(get: { monitor.configuration.enabled }, set: { monitor.setEnabled($0) }))
-                    .toggleStyle(.switch).controlSize(.small)
+                    .toggleStyle(.switch).controlSize(.small).labelsHidden()
                     .disabled(!monitor.canEnable && !monitor.configuration.enabled)
                     .accessibilityIdentifier("monitorFolderToggle")
-                    .help(monitor.canEnable ? "Monitor the text inbox" : "Choose a text inbox and audio folder in Automatic Narration")
-                HStack(spacing: 5) {
-                    Circle().fill(statusColor).frame(width: 7, height: 7).accessibilityHidden(true)
-                    Text(monitor.errorMessage != nil ? "Needs attention" :
-                         (monitor.configuration.enabled ? "Monitoring on" : (monitor.configuration.configured ? "Paused" : "Not set up")))
-                    Text("·")
-                    Text("\(monitor.pendingCount) pending").accessibilityIdentifier("pendingCount")
-                }.font(.caption).foregroundStyle(statusColor)
+                    .help(monitor.canEnable ? "Monitor the text inbox" : "Choose a text inbox and audio folder first")
             }
-            Button { model.showEngineSetup = true } label: { Image(systemName: "gearshape") }
-                .buttonStyle(.plain).help("Local engine settings").disabled(model.busy)
-                .accessibilityLabel("Local engine settings")
-        }.padding(.horizontal, 24).padding(.top, 20)
+        }.padding(.horizontal, 8).fixedSize()
     }
 }
 

@@ -33,8 +33,7 @@ struct BookVoicedMenu: View {
         Divider()
         Toggle("Launch at Login", isOn: Binding(get: { monitor.launchAtLogin }, set: { monitor.setLaunchAtLogin($0) }))
         if monitor.loginNeedsApproval { Button("Allow in Login Items…", action: SMAppService.openSystemSettingsLoginItems) }
-        Button(updater.checking ? "Checking for Updates…" : "Check for Updates…") { updater.check(manual: true) }
-            .disabled(updater.checking)
+        UpdateMenuItem(updater: updater)
         if let notices = Bundle.main.resourceURL?.appendingPathComponent("Notices/README.txt"),
            FileManager.default.fileExists(atPath: notices.path) {
             Button("Licences and Sources…") { NSWorkspace.shared.open(notices) }
@@ -65,7 +64,7 @@ struct TextImportView: View {
                 .accessibilityLabel("Text to narrate").accessibilityIdentifier("pasteTextEditor")
             HStack {
                 Button("Paste from Clipboard") { text = NSPasteboard.general.string(forType: .string) ?? text }
-                Text("\(text.count.formatted()) characters").font(.caption).foregroundStyle(.secondary)
+                Text("\(text.count.formatted()) characters").font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Use Text") {
@@ -180,7 +179,7 @@ struct AutomaticNarrationView: View {
                             .foregroundStyle(job.state == .failed ? Color.orange : Theme.accent).padding(.top, 3)
                         VStack(alignment: .leading, spacing: 5) {
                             Text(job.sourceName).fontWeight(.medium)
-                            Text(job.message ?? job.completedPath ?? "\(job.voice) · \(job.speed.formatted())×")
+                            Text(job.message ?? job.completedPath ?? "\(voiceName(job.voice)) · \(job.speed.formatted())×")
                                 .font(.caption).foregroundStyle(.secondary).lineLimit(3).textSelection(.enabled)
                             if let characters = job.characterCount {
                                 ListeningEstimate(characters: characters, speed: job.speed)
@@ -206,19 +205,23 @@ struct AutomaticNarrationView: View {
             }.padding(.bottom, 2).accessibilityHidden(true)
             Text(monitor.configuration.enabled ? "Your listening inbox is ready" : "Make space for your next listen")
                 .font(.system(size: 18, weight: .semibold))
-            Text(monitor.configuration.enabled ? "Save a .txt file into your inbox to start converting." : "Choose your folders and turn on monitoring to create audiobooks automatically.")
+            Text(monitor.configuration.enabled ? "Save a .txt file into your inbox to start converting." :
+                    (monitor.configuration.configured ? "Turn on Monitor Folder at the top of the window to create audiobooks automatically." :
+                        "Choose your folders, then turn on monitoring to create audiobooks automatically."))
                 .font(.system(size: 12)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 .frame(maxWidth: 420)
             if monitor.configuration.inputPath.isEmpty {
                 Button("Choose Text Inbox…") { monitor.chooseFolder(input: true) }.disabled(!monitor.canConfigure)
             } else if monitor.configuration.outputPath.isEmpty {
                 Button("Choose Audio Folder…") { monitor.chooseFolder(input: false) }.disabled(!monitor.canConfigure)
-            } else if !monitor.configuration.enabled {
-                Button("Start Monitoring") { monitor.setEnabled(true) }.disabled(!monitor.canEnable)
-            } else {
+            } else if monitor.configuration.enabled {
                 Button("Open Text Inbox") { monitor.revealFolder(input: true) }
             }
         }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func voiceName(_ id: String) -> String {
+        monitor.engine.voices.first { $0.id == id }?.name ?? id
     }
 
     private func folderRow(_ title: String, path: String, input: Bool) -> some View {
@@ -231,7 +234,7 @@ struct AutomaticNarrationView: View {
                 HStack {
                     Text(title).font(.system(size: 16, weight: .semibold))
                     Text(path.isEmpty ? "Not connected" : (input && monitor.configuration.enabled ? "Monitoring" : "Connected"))
-                        .font(.system(size: 10, weight: .medium)).foregroundStyle(path.isEmpty ? Color.secondary : Theme.accent)
+                        .font(.system(size: 11, weight: .medium)).foregroundStyle(path.isEmpty ? Color.secondary : Theme.accent)
                         .padding(.horizontal, 7).padding(.vertical, 3)
                         .background(Theme.accent.opacity(path.isEmpty ? 0.04 : 0.10), in: Capsule())
                 }

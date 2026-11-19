@@ -67,6 +67,8 @@ final class WatchFolderService {
     let engine: NarrationEngine
     let root: URL
     @ObservationIgnored private weak var manual: BookVoicedModel?
+    /// Posts a notification when a queued file finishes or fails; set by the app delegate.
+    @ObservationIgnored weak var notifier: NarrationNotifying?
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var wakeObserver: NSObjectProtocol?
     @ObservationIgnored private var observations: [String: TextFileObservation] = [:]
@@ -283,6 +285,7 @@ final class WatchFolderService {
               manual?.busy != true, manual?.previewPlaying != true, engine.ready,
               !engine.busy, let job = jobs.first(where: { $0.state == .queued }) else { return }
         isProcessing = true; activeJobID = job.id; manual?.backgroundNarrationActive = true
+        notifier?.prepare()
         let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled],
                                                              reason: "Creating a queued audiobook")
         defer {
@@ -339,12 +342,20 @@ final class WatchFolderService {
             try? FileManager.default.removeItem(at: source.deletingLastPathComponent())
             try? FileManager.default.removeItem(at: artifact)
             status = "Ready: \(destination.lastPathComponent)"
+            notifier?.post(NarrationNotice(title: "Audiobook ready",
+                                           body: "\(destination.deletingPathExtension().lastPathComponent) is in your audio folder.",
+                                           succeeded: true, automatic: true))
         } catch {
             let cancelled = (error as? NarrationFailure)?.cancelled == true
             let message = cancelled ? "Narration was cancelled. Retry this file when ready." : error.localizedDescription
             update(job.id) { $0.state = stopping ? .queued : .failed; $0.message = message }
             _ = saveOrStop()
             status = stopping ? "Queued for the next launch." : "\(job.sourceName) needs attention."
+            if !stopping && !cancelled {
+                notifier?.post(NarrationNotice(title: "Automatic narration needs attention",
+                                               body: "\(job.sourceName) could not be turned into an audiobook. Open BookVoiced to retry.",
+                                               succeeded: false, automatic: true))
+            }
         }
     }
 

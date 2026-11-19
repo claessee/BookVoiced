@@ -57,7 +57,7 @@ struct BookInspectorView: View {
     var body: some View {
         HSplitView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack { Eyebrow(text: "Reading order"); Spacer(); Text("\(model.sections.count)").font(.caption).foregroundStyle(.tertiary) }
+                HStack { Eyebrow(text: "Reading order"); Spacer(); Text("\(model.sections.count)").font(.caption).foregroundStyle(.secondary) }
                     .padding(16)
                 HStack {
                     Spacer()
@@ -87,9 +87,9 @@ struct BookInspectorView: View {
                                 .foregroundStyle(.secondary).frame(width: 21, alignment: .leading).padding(.top, 2)
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(section.title).font(.system(size: 12, weight: .medium)).lineLimit(3)
-                                Text("\(section.charCount.formatted()) characters").font(.system(size: 10)).foregroundStyle(.secondary)
+                                Text("\(section.charCount.formatted()) characters").font(.system(size: 11)).foregroundStyle(.secondary)
                                 if let duration = NarrationEstimate.label(characters: section.charCount, speed: model.speed) {
-                                    Text("About \(duration)").font(.system(size: 10)).foregroundStyle(Theme.accent)
+                                    Text("About \(duration)").font(.system(size: 11)).foregroundStyle(Theme.accent)
                                         .help("Approximate listening length at the selected pace")
                                 }
                             }

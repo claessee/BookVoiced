@@ -52,6 +52,10 @@ final class BookVoicedModel {
     @ObservationIgnored private var outputAccess: DocumentAccess?
     @ObservationIgnored private let preferences: UserDefaults
     @ObservationIgnored private let savesNarrationPreferences: Bool
+    /// True when the Save panel already confirmed replacing the file at `outputURL`.
+    @ObservationIgnored private var outputReplacementConfirmed = false
+    /// Posts a notification when a conversion finishes; set by the app delegate.
+    @ObservationIgnored weak var notifier: NarrationNotifying?
 
     var busy: Bool { operation != .idle }
     var engineRoot: URL { engine.root }
@@ -67,6 +71,15 @@ final class BookVoicedModel {
     var section: BookSection? { sections.first { $0.index == selectedSection } }
     var includedCharacterCount: Int { sections.filter { !ignoredSections.contains($0.index) }.reduce(0) { $0 + $1.charCount } }
     var canNarrate: Bool { !sections.isEmpty && sections.contains { !ignoredSections.contains($0.index) } && engineReady && !voice.isEmpty && !busy && !backgroundNarrationActive }
+    /// Why the Create Audiobook button is unavailable, when the reason is not already visible elsewhere.
+    var narrationBlockedReason: String? {
+        guard book != nil, !busy else { return nil }
+        if !sections.contains(where: { !ignoredSections.contains($0.index) }) { return "Include at least one section to create an audiobook." }
+        if backgroundNarrationActive { return "Automatic narration is using the voice engine. You can create this audiobook when it finishes." }
+        if !engineReady { return "The local voice engine is not connected." }
+        if voice.isEmpty { return "Choose a voice to continue." }
+        return nil
+    }
     /// The latest converter message while it runs, otherwise the workspace status.
     var liveStatus: String {
         if busy, operation != .cancelling, operation != .saving, let message = engine.message { return message }
@@ -153,7 +166,7 @@ final class BookVoicedModel {
         fallbackCoverURL = nil
         fallbackCoverStyle = .automatic
         setBook(nil); sourceURL = url; sourceIsPastedText = false; completedURL = nil; selectedSection = nil; ignoredSections = []
-        outputURL = nil; outputAccess = nil; pendingSave = nil
+        outputURL = nil; outputAccess = nil; pendingSave = nil; outputReplacementConfirmed = false
         contentNotices = []
         begin(.inspecting, status: "Reading your text…")
         Task {
@@ -231,7 +244,7 @@ final class BookVoicedModel {
         stopPreview()
         removeImportedBook()
         setBook(nil); sourceURL = nil; sourceIsPastedText = false; selectedSection = nil; ignoredSections = []
-        outputURL = nil; outputAccess = nil; completedURL = nil; pendingSave = nil
+        outputURL = nil; outputAccess = nil; completedURL = nil; pendingSave = nil; outputReplacementConfirmed = false
         pendingBook = nil; pendingBookAccess = nil; fallbackCoverURL = nil; fallbackCoverStyle = .automatic
         errorMessage = nil; diagnostics = ""; contentNotices = []
         status = "Choose a book to begin."
@@ -244,15 +257,15 @@ final class BookVoicedModel {
         guard let url = runSavePanel(suggesting: sourceURL) else { return }
         outputURL = url
         outputAccess = DocumentAccess(url)
+        // NSSavePanel has already asked about replacing an existing file.
+        outputReplacementConfirmed = FileManager.default.fileExists(atPath: url.path)
         completedURL = nil
         status = "Output location selected. Ready to create your audiobook."
     }
 
     func convert() {
         guard canNarrate, let sourceURL else { return }
-        if outputURL == nil { chooseOutput() }
-        guard let outputURL else { return }
-        var overwrite = false
+        // Ask about the language before the Save panel, so a cancelled book never asks for a location.
         if let notice = languageNotice {
             let alert = NSAlert()
             alert.messageText = "Use an English voice for this book?"
@@ -260,15 +273,18 @@ final class BookVoicedModel {
             alert.addButton(withTitle: "Continue"); alert.addButton(withTitle: "Cancel")
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
-        if FileManager.default.fileExists(atPath: outputURL.path) {
+        if outputURL == nil { chooseOutput() }
+        guard let outputURL else { return }
+        let exists = FileManager.default.fileExists(atPath: outputURL.path)
+        // Ask only when the Save panel did not, such as creating the same audiobook again.
+        if exists && !outputReplacementConfirmed {
             let alert = NSAlert()
             alert.messageText = "Replace the existing audiobook?"
             alert.informativeText = "\(outputURL.lastPathComponent) will be replaced only after the new M4B passes verification."
-            alert.addButton(withTitle: "Replace on Success"); alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Replace"); alert.addButton(withTitle: "Cancel")
             guard alert.runModal() == .alertFirstButtonReturn else { return }
-            overwrite = true
         }
-        convert(to: outputURL, epub: sourceURL, overwrite: overwrite)
+        convert(to: outputURL, epub: sourceURL, overwrite: exists)
     }
 
     // Used by integration tests as well as the confirmed native save workflow.
@@ -277,6 +293,7 @@ final class BookVoicedModel {
               epub.standardizedFileURL == sourceURL?.standardizedFileURL else { return }
         stopPreview(); completedURL = nil; outputURL = destination; contentNotices = []; pendingSave = nil
         begin(.converting, status: "Preparing your audiobook…")
+        notifier?.prepare()
         let voice = voice, speed = speed, ignored = ignoredSections, cover = fallbackCoverURL
         Task {
             do {
@@ -287,6 +304,11 @@ final class BookVoicedModel {
             } catch {
                 operation = .idle
                 report(error)
+                if (error as? NarrationFailure)?.cancelled != true {
+                    notifier?.post(NarrationNotice(title: "Audiobook not finished",
+                                                   body: "\(bookTitle) could not be narrated. Open BookVoiced for details.",
+                                                   succeeded: false, automatic: false))
+                }
             }
         }
     }
@@ -316,11 +338,19 @@ final class BookVoicedModel {
             try? FileManager.default.removeItem(at: staged)
             pendingSave = nil
             completedURL = destination
+            // The file now exists because of this save; creating it again asks before replacing it.
+            outputReplacementConfirmed = false
             status = "Your audiobook is ready. Chapters and audio have been verified."
+            notifier?.post(NarrationNotice(title: "Audiobook ready",
+                                           body: "\(destination.deletingPathExtension().lastPathComponent) is saved and verified.",
+                                           succeeded: true, automatic: false))
         } catch {
             pendingSave = staged
             errorMessage = "The verified audiobook could not be saved: \(error.localizedDescription) Use Save Again to choose a location; it will not be narrated again. It is retained at \(staged.path)."
             status = "Your audiobook is narrated and verified, but not saved yet."
+            notifier?.post(NarrationNotice(title: "Audiobook not saved",
+                                           body: "\(bookTitle) is narrated but could not be saved. Use Save Again in BookVoiced; it will not be narrated again.",
+                                           succeeded: false, automatic: false))
         }
         operation = .idle
     }
@@ -429,6 +459,11 @@ final class BookVoicedModel {
     }
 
     // MARK: Helpers
+
+    private var bookTitle: String {
+        if let title = book?.title, !title.isEmpty { return title }
+        return sourceURL?.deletingPathExtension().lastPathComponent ?? "Your book"
+    }
 
     private func setBook(_ value: ConverterEvent?) {
         book = value

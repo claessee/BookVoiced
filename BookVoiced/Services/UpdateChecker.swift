@@ -22,11 +22,27 @@ struct ReleaseVersion: Comparable {
 @Observable
 final class UpdateChecker {
     private(set) var checking = false
+    /// A newer release found by any check; shown as a menu item rather than interrupting.
+    private(set) var availableVersion: String? {
+        didSet { UserDefaults.standard.set(availableVersion, forKey: availableKey) }
+    }
     @ObservationIgnored private let apiURL = URL(string: "https://api.github.com/repos/claessee/BookVoiced/releases/latest")!
     @ObservationIgnored private let releasesURL = URL(string: "https://github.com/claessee/BookVoiced/releases/latest")!
     /// The earliest time for the next automatic check: a day after success, a few hours after failure.
     @ObservationIgnored private let nextCheckKey = "nextUpdateCheck"
     @ObservationIgnored private var schedule: Task<Void, Never>?
+    @ObservationIgnored private let availableKey = "availableUpdateVersion"
+
+    init() {
+        // Keep showing a release found by an earlier check until it is installed or superseded.
+        if let saved = UserDefaults.standard.string(forKey: availableKey), let latest = ReleaseVersion(saved),
+           let current = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String).flatMap(ReleaseVersion.init),
+           latest > current {
+            availableVersion = saved
+        } else {
+            UserDefaults.standard.removeObject(forKey: availableKey)
+        }
+    }
 
     func start() {
         checkIfDue()
@@ -63,13 +79,18 @@ final class UpdateChecker {
                       let current = ReleaseVersion(currentString) else { throw UpdateError.unavailable }
                 scheduleNextCheck(after: 24 * 60 * 60)
                 if latest > current {
+                    availableVersion = release.tag_name
+                    // Only a check the user asked for interrupts; automatic checks update the menu item.
+                    guard manual else { return }
                     let alert = NSAlert()
                     alert.messageText = "BookVoiced \(release.tag_name) is available"
                     alert.informativeText = "You have version \(currentString). Open the GitHub release page to review and download the update."
                     alert.addButton(withTitle: "View Release")
                     alert.addButton(withTitle: "Later")
-                    if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(releasesURL) }
-                } else if manual {
+                    if alert.runModal() == .alertFirstButtonReturn { openReleasePage() }
+                } else {
+                    availableVersion = nil
+                    guard manual else { return }
                     showMessage("BookVoiced is up to date", "You have version \(currentString).")
                 }
             } catch {
@@ -79,6 +100,10 @@ final class UpdateChecker {
                 }
             }
         }
+    }
+
+    func openReleasePage() {
+        NSWorkspace.shared.open(releasesURL)
     }
 
     private func showMessage(_ title: String, _ detail: String) {

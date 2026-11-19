@@ -11,7 +11,7 @@ struct NarrationPanel: View {
                         Text("Narration").font(.system(size: 20, weight: .medium))
                     }
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("YOUR VOICE").font(.system(size: 10, weight: .semibold)).tracking(1).foregroundStyle(.secondary)
+                        Eyebrow(text: "Your voice")
                         HStack(alignment: .center, spacing: 10) {
                             Image(systemName: "headphones").font(.system(size: 18, weight: .medium))
                                 .foregroundStyle(Theme.accent).frame(width: 40, height: 40)
@@ -34,14 +34,14 @@ struct NarrationPanel: View {
                                 .font(.system(size: 12, weight: .medium, design: .monospaced))
                         }
                         Slider(value: $model.speed, in: 0.5...2, step: 0.1).accessibilityLabel("Narration pace")
-                        HStack { Text("Slower"); Spacer(); Text("Faster") }.font(.system(size: 10)).foregroundStyle(.tertiary)
+                        HStack { Text("Slower"); Spacer(); Text("Faster") }.font(.caption).foregroundStyle(.secondary)
                     }.disabled(model.busy)
                     VStack(alignment: .leading, spacing: 8) {
                         Button(action: model.togglePreview) {
                             Label(model.previewReady ? (model.previewPlaying ? "Pause Sample" : "Play Sample") : "Listen to a Sample",
                                   systemImage: model.previewPlaying ? "pause.fill" : "play.fill")
                                 .frame(maxWidth: .infinity)
-                        }.buttonStyle(.borderedProminent).tint(Theme.controlAccent)
+                        }.buttonStyle(.bordered)
                             .controlSize(.large).disabled(!model.canNarrate).accessibilityIdentifier("previewButton")
                         Text("From section \(model.selectedSection ?? 1) · your selected voice and pace")
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -63,8 +63,8 @@ struct NarrationPanel: View {
                         Label("Chaptered M4B", systemImage: "waveform").font(.system(size: 12, weight: .medium))
                         if let output = model.outputURL {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(output.lastPathComponent).font(.system(size: 11, weight: .medium)).lineLimit(2)
-                                Text(output.deletingLastPathComponent().path).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(2)
+                                Text(output.lastPathComponent).font(.system(size: 12, weight: .medium)).lineLimit(2)
+                                Text(output.deletingLastPathComponent().path).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                             }.help(output.path).textSelection(.enabled).id(output)
                         }
                     }
@@ -75,14 +75,16 @@ struct NarrationPanel: View {
                     Label("Create Audiobook", systemImage: "waveform.badge.plus").frame(maxWidth: .infinity)
                 }.buttonStyle(.borderedProminent).controlSize(.large).disabled(!model.canNarrate)
                     .keyboardShortcut(.return, modifiers: .command).accessibilityIdentifier("convertButton")
-                if model.book != nil {
+                if let reason = model.narrationBlockedReason {
+                    Label(reason, systemImage: "info.circle")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("convertBlockedReason")
+                } else if model.book != nil {
                     ListeningEstimate(characters: model.includedCharacterCount, speed: model.speed)
                 }
-                Text("Made locally on your Mac").font(.system(size: 10)).foregroundStyle(.tertiary)
-                if model.backgroundNarrationActive {
-                    Text("Automatic narration is using the voice engine. This file can be narrated when it finishes.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
+                Text("Made locally on your Mac").font(.caption).foregroundStyle(.secondary)
             }.padding(.horizontal, 22).padding(.top, 12).padding(.bottom, 22)
         }.frame(width: 284).frame(maxHeight: .infinity).card()
         .onChange(of: model.voice) { model.stopPreview() }
