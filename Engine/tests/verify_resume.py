@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import hashlib
 import json
+import threading
 import uuid
 from pathlib import Path
 
@@ -21,6 +21,22 @@ EXPECTED = [
 ]
 
 
+class InterruptTrackingReporter(Reporter):
+    def __init__(self, first_chunk_saved: threading.Event) -> None:
+        super().__init__(json_mode=False)
+        self.first_chunk_saved = first_chunk_saved
+
+    def emit(self, event: str, **values) -> None:
+        super().emit(event, **values)
+        if (
+            event == "progress"
+            and values.get("phase") == "synthesis"
+            and not values.get("cached")
+            and values.get("chunk") is not None
+        ):
+            self.first_chunk_saved.set()
+
+
 # A fresh job directory makes the interruption check repeatable even when the
 # user's original completed fixture conversion already has cached chunks.
 pipeline.ROOT = ROOT / "build" / f"resume-check-{uuid.uuid4().hex[:8]}"
@@ -31,25 +47,34 @@ assert [chapter.text for chapter in book.chapters] == [EXPECTED[1], EXPECTED[3]]
 actual_ensure_models = pipeline.ensure_models
 
 
-def interrupt_after_one_generated_chunk(reporter):
-    engine, manifest = actual_ensure_models(reporter)
-    original_synthesize = engine.synthesize
-    calls = 0
+def interrupt_after_one_generated_chunk(first_chunk_saved: threading.Event):
+    def wrapped(reporter, *args, **kwargs):
+        engine, manifest = actual_ensure_models(reporter, *args, **kwargs)
+        original_synthesize = engine.synthesize
+        lock = threading.Lock()
+        calls = 0
 
-    def interrupted_synthesize(text, voice, speed):
-        nonlocal calls
-        calls += 1
-        if calls == 2:
-            raise KeyboardInterrupt
-        return original_synthesize(text, voice, speed)
+        def interrupted_synthesize(text, voice, speed, *synth_args, **synth_kwargs):
+            nonlocal calls
+            with lock:
+                calls += 1
+                call_number = calls
+            if call_number == 2:
+                if not first_chunk_saved.wait(timeout=30):
+                    raise AssertionError("Timed out waiting for the first chunk to save before interrupting.")
+                raise KeyboardInterrupt
+            return original_synthesize(text, voice, speed, *synth_args, **synth_kwargs)
 
-    engine.synthesize = interrupted_synthesize
-    return engine, manifest
+        engine.synthesize = interrupted_synthesize
+        return engine, manifest
+
+    return wrapped
 
 
-pipeline.ensure_models = interrupt_after_one_generated_chunk
+first_chunk_saved = threading.Event()
+pipeline.ensure_models = interrupt_after_one_generated_chunk(first_chunk_saved)
 try:
-    pipeline.convert_book(book, OUTPUT, "af_heart", 1.0, False, Reporter())
+    pipeline.convert_book(book, OUTPUT, "af_heart", 1.0, False, InterruptTrackingReporter(first_chunk_saved))
     raise AssertionError("The forced interruption did not happen.")
 except KeyboardInterrupt:
     pass
@@ -65,7 +90,31 @@ partial_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 assert partial_manifest["state"] == "interrupted"
 assert len(partial_manifest["chunks"]) == 1, partial_manifest["chunks"]
 
-result = pipeline.convert_book(book, OUTPUT, "af_heart", 1.0, False, Reporter())
+resume_calls = 0
+resume_lock = threading.Lock()
+
+
+def count_resumed_synthesis(reporter, *args, **kwargs):
+    engine, manifest = actual_ensure_models(reporter, *args, **kwargs)
+    original_synthesize = engine.synthesize
+
+    def counting_synthesize(text, voice, speed, *synth_args, **synth_kwargs):
+        global resume_calls
+        with resume_lock:
+            resume_calls += 1
+        return original_synthesize(text, voice, speed, *synth_args, **synth_kwargs)
+
+    engine.synthesize = counting_synthesize
+    return engine, manifest
+
+
+pipeline.ensure_models = count_resumed_synthesis
+try:
+    result = pipeline.convert_book(book, OUTPUT, "af_heart", 1.0, False, Reporter())
+finally:
+    pipeline.ensure_models = actual_ensure_models
+
+assert resume_calls == 1, f"Expected 1 chunk synthesized on resume, got {resume_calls}."
 assert OUTPUT.is_file()
 completed = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))
 assert completed["state"] == "verified"

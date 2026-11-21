@@ -136,6 +136,7 @@ final class NarrationEngine {
         let result = await runner.run(specification) { [weak self] event in self?.consume(event) }
         session = nil
         self.activity = .idle
+        phase = ""
         progress = nil
         if result.cancelled {
             throw NarrationFailure(message: "Cancelled.", diagnostic: result.diagnostic, cancelled: true)

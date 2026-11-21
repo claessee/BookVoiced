@@ -86,6 +86,16 @@ The file contains 54 voice entries; the app exposes 28 English voices. Licence:
 Apache-2.0 for the model, MIT for the ONNX wrapper. Retain the Apache licence and
 upstream model card/voice description collected under Notices/Sources.
 
+GPU narration (since 21 November 2026) uses the same Kokoro v1.0 weights in full
+precision, converted for Apple MLX: kokoro-v1_0.safetensors and config.json from
+mlx-community/Kokoro-82M-bf16 at revision a71e4d38b236d968966a2002c4c895dbd12b1c3c
+(all 548 tensors are float32 despite the repository name), shipped as
+kokoro-v1_0-mlx.safetensors and kokoro-v1_0-mlx-config.json with SHA-256s in
+verified-models.json. Same Apache-2.0 model licence. MLX and mlx-metal 0.32.4 are
+MIT (Apple). The Kokoro model code in Engine/src/epub_to_m4b/mlx_kokoro/ is adapted
+from mlx-audio 0.6.7 (MIT, Copyright (c) 2024 Prince Canuma); its licence is kept
+beside the code and as Notices/mlx-audio-Kokoro-LICENSE.txt.
+
 The upstream model card credits Koniwa (tnc, CC BY 3.0, less than one hour) and
 SIWIS (CC BY 4.0, less than eleven hours) as training data. Preserve its attribution
 and links. These are training-data acknowledgements, not evidence that the model
@@ -93,8 +103,9 @@ weights are relicensed under CC-BY or that those datasets are shipped by this ap
 No separate per-voice noncommercial condition was identified in the reviewed
 upstream documentation. Do not claim independent clearance of all training data.
 
-Upstream: https://huggingface.co/hexgrad/Kokoro-82M
-and https://github.com/thewh1teagle/kokoro-onnx.
+Upstream: https://huggingface.co/hexgrad/Kokoro-82M,
+https://github.com/thewh1teagle/kokoro-onnx, https://github.com/ml-explore/mlx and
+https://github.com/Blaizzy/mlx-audio.
 
 ## Reference terms
 

@@ -45,7 +45,7 @@ The resulting app is `build/DerivedData/Build/Products/Release/BookVoiced.app`. 
 
 ## Portable offline app
 
-The portable build includes a frozen Python 3.12.14 engine, Kokoro FP32 model and all 28 English voices, eSpeak NG, libsndfile, FFmpeg, and ffprobe. Python, Homebrew, an account, and model downloads are unnecessary on the destination Mac. This distribution is for **Apple Silicon and macOS 15.6 or later**. Intel support requires a separate compatible runtime build.
+The portable build includes a frozen Python 3.12.14 engine, the Kokoro FP32 model for both the GPU (Apple MLX) and the CPU (ONNX Runtime) with all 28 English voices, eSpeak NG, libsndfile, FFmpeg, and ffprobe. Narration runs on the GPU and falls back to the CPU automatically if the GPU is unavailable or fails mid-book (`EPUB_TO_M4B_ACCELERATOR=cpu|gpu` forces one for testing). Python, Homebrew, an account, and model downloads are unnecessary on the destination Mac. This distribution is for **Apple Silicon and macOS 15.6 or later**. Intel support requires a separate compatible runtime build.
 
 ```sh
 scripts/build-portable.sh

@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import time
 import uuid
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -14,7 +15,7 @@ from . import __version__
 from .epub_reader import Book, Chapter
 from .events import Reporter
 from .models import ROOT, SUPPORTED_VOICES, ensure_models, sha256_file
-from .speech import KokoroEngine, paragraphs_from_text, plan_chunks, read_wav_info, save_wav
+from .speech import KokoroEngine, PlannedChunk, paragraphs_from_text, performance_core_count, plan_chunks, read_wav_info, save_wav
 
 
 PIPELINE_VERSION = 2
@@ -70,15 +71,17 @@ def make_preview(book: Book, chapter_number: int, voice: str, speed: float, outp
     preview_text = _preview_text(chapter.text, 700)
     if not preview_text:
         raise ValueError("This chapter has no text available for a voice preview.")
-    phonemes = engine.input_length(preview_text)
-    if phonemes > engine.max_input_length:
-        from .speech import plan_chunks
+    phonemes_text = engine.phonemize(preview_text)
+    if len(phonemes_text) > engine.max_input_length:
         pieces = plan_chunks([preview_text], engine)
         if not pieces:
             raise ValueError("The selected EPUB passage contains no speakable text.")
-        preview_text = pieces[0]
+        preview_text = pieces[0].text
+        phonemes_text = pieces[0].phonemes
+    if not phonemes_text:
+        raise ValueError("The selected EPUB passage contains no speakable text.")
     reporter.emit("progress", phase="preview", current=0, total=1, message=f"Generating an EPUB text preview using {voice}…")
-    samples, rate = engine.synthesize(preview_text, voice, speed)
+    samples, rate = engine.synthesize(preview_text, voice, speed, phonemes=phonemes_text)
     temporary = output.with_suffix(output.suffix + ".tmp")
     save_wav(temporary, samples, rate)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -142,6 +145,7 @@ def convert_book(
     overwrite: bool,
     reporter: Reporter,
     ignored_sections: list[int] | None = None,
+    max_workers: int | None = None,
 ) -> dict:
     if not 0.5 <= speed <= 2.0:
         raise ValueError("Speed must be between 0.5 and 2.0.")
@@ -150,19 +154,25 @@ def convert_book(
         raise FileExistsError(f"Output already exists and was left untouched: {destination}. Choose another path or pass --overwrite explicitly.")
 
     run_started = time.monotonic()
-    engine, model_record = ensure_models(reporter)
+    perf_cores = performance_core_count()
+    requested_workers = perf_cores if max_workers is None else max(1, max_workers)
+    use_parallel = requested_workers > 1 and (len(book.chapters) > 1 or book.character_count > 800)
+    engine, model_record = ensure_models(reporter, parallel=use_parallel)
+    if max_workers is None:
+        # The GPU engine overlaps one chunk on the GPU with saving the previous one.
+        requested_workers = max(1, getattr(engine, "preferred_workers", requested_workers))
     _voice_check(engine, voice)
-    planned: list[tuple[Chapter, int, str]] = []
-    per_chapter: dict[int, list[tuple[int, str]]] = {}
+    planned: list[tuple[Chapter, int, PlannedChunk]] = []
+    per_chapter: dict[int, list[tuple[int, PlannedChunk]]] = {}
     unspoken: list[dict[str, str]] = []
     for chapter in book.chapters:
         skipped: list[str] = []
         chapter_chunks = plan_chunks(paragraphs_from_text(chapter.text), engine, skipped)
         unspoken.extend({"chapter": chapter.title, "text": text, "reason": "punctuation-only text produced no English phonemes"} for text in skipped)
         per_chapter[chapter.index] = []
-        for chunk_index, text in enumerate(chapter_chunks, start=1):
-            per_chapter[chapter.index].append((chunk_index, text))
-            planned.append((chapter, chunk_index, text))
+        for chunk_index, chunk in enumerate(chapter_chunks, start=1):
+            per_chapter[chapter.index].append((chunk_index, chunk))
+            planned.append((chapter, chunk_index, chunk))
     if not planned:
         raise ValueError("No narratable text chunks were extracted from the EPUB.")
     if unspoken:
@@ -201,9 +211,9 @@ def convert_book(
         manifest["updated_at"] = _now()
         manifest["error"] = None
     manifest["unspoken_visible_text"] = unspoken
+    manifest["engine"] = model_record.get("backend", getattr(engine, "backend", "onnx-cpu"))
     _atomic_json(manifest_path, manifest)
 
-    chunks_root = job_dir / "chunks"
     total = len(planned)
     completed_frames: dict[int, int] = {chapter.index: 0 for chapter in book.chapters}
     pcm_path = job_dir / "assembled.wav"
@@ -213,14 +223,70 @@ def convert_book(
     for temporary in (pcm_path.with_suffix(".wav.tmp"), metadata_path.with_suffix(".tmp"), temporary_output):
         temporary.unlink(missing_ok=True)
 
+    def _synthesize_chunk(
+        item: tuple[Chapter, int, PlannedChunk, str, str, Path, str],
+    ) -> tuple[Chapter, int, str, str, str, int, int, str, str]:
+        chapter, chunk_index, chunk, chunk_id, relative_path, chunk_path, text_hash = item
+        temporary_chunk = chunk_path.with_suffix(".wav.tmp")
+        temporary_chunk.unlink(missing_ok=True)
+        try:
+            samples, sample_rate = engine.synthesize(chunk.text, voice, speed, phonemes=chunk.phonemes)
+            frames = save_wav(temporary_chunk, samples, sample_rate)
+            os.replace(temporary_chunk, chunk_path)
+            audio_sha256 = sha256_file(chunk_path)
+        except BaseException:
+            temporary_chunk.unlink(missing_ok=True)
+            raise
+        return chapter, chunk_index, chunk_id, relative_path, text_hash, frames, sample_rate, audio_sha256, engine.active_backend
+
+    completed_count = 0
+
+    def _record_completed_chunk(
+        result: tuple[Chapter, int, str, str, str, int, int, str, str],
+        *,
+        emit_progress: bool,
+    ) -> None:
+        nonlocal completed_count
+        chapter, chunk_index, chunk_id, relative_path, text_hash, frames, sample_rate, audio_sha256, backend = result
+        manifest["chunks"][chunk_id] = {
+            "chapter": chapter.index,
+            "chapter_title": chapter.title,
+            "chunk": chunk_index,
+            "text_sha256": text_hash,
+            "audio_sha256": audio_sha256,
+            "path": relative_path,
+            "frames": frames,
+            "sample_rate": sample_rate,
+            "seconds": frames / sample_rate,
+            "complete": True,
+            "engine": backend,
+        }
+        manifest["updated_at"] = _now()
+        _atomic_json(manifest_path, manifest)
+        completed_frames[chapter.index] += frames
+        completed_count += 1
+        if emit_progress:
+            reporter.emit(
+                "progress",
+                phase="synthesis",
+                current=completed_count,
+                total=total,
+                cached=False,
+                chapter=chapter.index,
+                chunk=chunk_index,
+                message=f"Narrated {completed_count:,} of {total:,} chunks ({chapter.title})",
+            )
+
     try:
-        for absolute_index, (chapter, chunk_index, text) in enumerate(planned, start=1):
+        pending_work: list[tuple[Chapter, int, PlannedChunk, str, str, Path, str]] = []
+        for chapter, chunk_index, chunk in planned:
             chunk_id = f"{chapter.index:04d}-{chunk_index:05d}"
             relative_path = f"chunks/chapter-{chapter.index:04d}/chunk-{chunk_index:05d}.wav"
             chunk_path = job_dir / relative_path
-            text_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+            text_hash = hashlib.sha256(chunk.text.encode("utf-8")).hexdigest()
             cached = manifest["chunks"].get(chunk_id)
             valid_cache = False
+            frames = 0
             if cached and cached.get("text_sha256") == text_hash and chunk_path.is_file():
                 try:
                     frames, rate = read_wav_info(chunk_path)
@@ -232,50 +298,77 @@ def convert_book(
                 except Exception:
                     valid_cache = False
             if valid_cache:
-                frames, _ = read_wav_info(chunk_path)
+                completed_frames[chapter.index] += frames
+                completed_count += 1
                 reporter.emit(
                     "progress",
                     phase="synthesis",
-                    current=absolute_index,
+                    current=completed_count,
                     total=total,
                     cached=True,
                     chapter=chapter.index,
                     chunk=chunk_index,
-                    message=f"Reusing verified chunk {absolute_index} of {total} ({chapter.title})",
+                    message=f"Reusing verified chunk {completed_count:,} of {total:,} ({chapter.title})",
                 )
             else:
-                chunk_path.parent.mkdir(parents=True, exist_ok=True)
-                chunk_path.with_suffix(".wav.tmp").unlink(missing_ok=True)
-                reporter.emit(
-                    "progress",
-                    phase="synthesis",
-                    current=absolute_index,
-                    total=total,
-                    cached=False,
-                    chapter=chapter.index,
-                    chunk=chunk_index,
-                    message=f"Speaking chapter {chapter.index}/{len(book.chapters)}, chunk {chunk_index} ({absolute_index}/{total}): {chapter.title}",
-                )
-                samples, sample_rate = engine.synthesize(text, voice, speed)
-                temporary_chunk = chunk_path.with_suffix(".wav.tmp")
-                frames = save_wav(temporary_chunk, samples, sample_rate)
-                os.replace(temporary_chunk, chunk_path)
-                cached = {
-                    "chapter": chapter.index,
-                    "chapter_title": chapter.title,
-                    "chunk": chunk_index,
-                    "text_sha256": text_hash,
-                    "audio_sha256": sha256_file(chunk_path),
-                    "path": relative_path,
-                    "frames": frames,
-                    "sample_rate": sample_rate,
-                    "seconds": frames / sample_rate,
-                    "complete": True,
-                }
-                manifest["chunks"][chunk_id] = cached
-                manifest["updated_at"] = _now()
-                _atomic_json(manifest_path, manifest)
-            completed_frames[chapter.index] += frames
+                pending_work.append((chapter, chunk_index, chunk, chunk_id, relative_path, chunk_path, text_hash))
+
+        if pending_work:
+            for parent in {item[5].parent for item in pending_work}:
+                parent.mkdir(parents=True, exist_ok=True)
+            reporter.emit(
+                "progress",
+                phase="synthesis",
+                current=completed_count,
+                total=total,
+                cached=False,
+                message=f"Narrating {completed_count:,} of {total:,} chunks…",
+            )
+            worker_count = min(requested_workers, len(pending_work)) if use_parallel else 1
+            if worker_count == 1:
+                for item in pending_work:
+                    _record_completed_chunk(_synthesize_chunk(item), emit_progress=True)
+            else:
+                work_iter = iter(pending_work)
+                executor = ThreadPoolExecutor(max_workers=worker_count)
+                in_flight: set[Future] = set()
+                try:
+                    for _ in range(worker_count):
+                        item = next(work_iter, None)
+                        if item is None:
+                            break
+                        in_flight.add(executor.submit(_synthesize_chunk, item))
+                    while in_flight:
+                        done, _ = wait(in_flight, timeout=0.25, return_when=FIRST_COMPLETED)
+                        for future in done:
+                            in_flight.discard(future)
+                            result = future.result()
+                            _record_completed_chunk(result, emit_progress=True)
+                            next_item = next(work_iter, None)
+                            if next_item is not None:
+                                in_flight.add(executor.submit(_synthesize_chunk, next_item))
+                except BaseException:
+                    if hasattr(engine, "cancel"):
+                        engine.cancel()
+                    executor.shutdown(wait=False, cancel_futures=True)
+                    try:
+                        while in_flight:
+                            done, _ = wait(in_flight, timeout=0.25, return_when=FIRST_COMPLETED)
+                            for future in done:
+                                in_flight.discard(future)
+                                if future.cancelled():
+                                    continue
+                                try:
+                                    result = future.result()
+                                except BaseException:
+                                    continue
+                                _record_completed_chunk(result, emit_progress=False)
+                        executor.shutdown(wait=True, cancel_futures=True)
+                    except BaseException:
+                        executor.shutdown(wait=False, cancel_futures=True)
+                    raise
+                else:
+                    executor.shutdown(wait=True)
 
         pcm_tmp = pcm_path.with_suffix(".wav.tmp")
         _assemble_pcm(planned, job_dir, pcm_tmp, engine.sample_rate, reporter)
@@ -351,7 +444,7 @@ def _assemble_pcm(planned, job_dir: Path, output: Path, sample_rate: int, report
         raise RuntimeError("FFmpeg did not create the concatenated PCM audio file.")
 
 
-def _chapter_timing(book: Book, per_chapter: dict[int, list[tuple[int, str]]], chunks: dict, sample_rate: int) -> list[dict]:
+def _chapter_timing(book: Book, per_chapter: dict[int, list[tuple[int, PlannedChunk]]], chunks: dict, sample_rate: int) -> list[dict]:
     records = []
     cursor_frames = 0
     for chapter in book.chapters:

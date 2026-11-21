@@ -170,21 +170,6 @@ struct UpdateMenuItem: View {
     }
 }
 
-/// What a finished narration reports, independent of how it is shown.
-struct NarrationNotice: Equatable {
-    let title: String
-    let body: String
-    let succeeded: Bool
-    let automatic: Bool
-}
-
-@MainActor
-protocol NarrationNotifying: AnyObject {
-    /// Called when a conversion starts, while the user is likely present to answer the permission prompt.
-    func prepare()
-    func post(_ notice: NarrationNotice)
-}
-
 /// Local notifications for conversions that finish while the workspace is closed or in the background.
 @MainActor
 final class CompletionNotifier: NSObject, NarrationNotifying, UNUserNotificationCenterDelegate {

@@ -25,7 +25,8 @@ if [ "${BOOKVOICED_BUNDLE_ENGINE:-NO}" = YES ]; then
     mkdir -p "$CONTENTS/Helpers" "$CONTENTS/MacOS/Tools" "$CONTENTS/Resources/Models"
     /usr/bin/rsync -a --delete "$PROJECT/build/engine-dist/BookVoicedEngine.app/" "$CONTENTS/Helpers/BookVoicedEngine.app/"
     cp "$PROJECT/build/portable/ffmpeg-install/bin/ffmpeg" "$PROJECT/build/portable/ffmpeg-install/bin/ffprobe" "$CONTENTS/MacOS/Tools/"
-    cp "$BOOKVOICED_BACKEND_ROOT/models/kokoro-v1.0.onnx" "$BOOKVOICED_BACKEND_ROOT/models/voices-v1.0.bin" "$BOOKVOICED_BACKEND_ROOT/models/verified-models.json" "$CONTENTS/Resources/Models/"
+    cp -f "$BOOKVOICED_BACKEND_ROOT/models/kokoro-v1.0.onnx" "$BOOKVOICED_BACKEND_ROOT/models/voices-v1.0.bin" "$BOOKVOICED_BACKEND_ROOT/models/verified-models.json" \
+        "$BOOKVOICED_BACKEND_ROOT/models/kokoro-v1_0-mlx.safetensors" "$BOOKVOICED_BACKEND_ROOT/models/kokoro-v1_0-mlx-config.json" "$CONTENTS/Resources/Models/"
     [ -f "$PROJECT/Distribution/Notices/README.txt" ] || { echo "error: Prepare the distribution notices first."; exit 1; }
     cmp -s "$PROJECT/Distribution/THIRD-PARTY.txt" "$PROJECT/Distribution/Notices/README.txt" || { echo "error: Distribution notices are stale; run scripts/prepare-notices.sh."; exit 1; }
     if [ -d "$PROJECT/Distribution/Notices" ]; then

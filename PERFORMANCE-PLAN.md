@@ -4,6 +4,20 @@ Prepared 21 November 2026 on the owner's Mac mini (Apple M4 Pro, 8 performance
 + 4 efficiency cores, 24 GB). Every number below was measured on that Mac
 unless marked as an estimate. Engine code lives in `Engine/src/epub_to_m4b/`.
 
+## Status (21 November 2026, evening)
+
+- **Done (uncommitted): steps 1–3 and 8.1** — parallel CPU synthesis, phonemize
+  once, performance-core threads, and keeping the Mac awake during manual
+  conversions. *Speechless* on the parallel CPU engine: 45.6 min (was 72.6 min).
+- **Done (uncommitted): GPU narration with Apple MLX** — now the default engine,
+  with the parallel CPU engine as automatic fallback (see `Engine/README.md`).
+  The owner listened to a full MLX *Speechless* and approved the sound.
+  Full-book result with the shipped frozen helper: *Speechless* (8.40 h, `bm_george`) in 20.7 min (24.3× real time), all 1,358 chunks on the GPU, verified M4B, 17 chapters; helper peak memory 0.54 GB plus about 3.7 GB GPU. That is 3.5× the original 72.6 min and 2.2× the parallel CPU engine.
+- **Core ML (Neural Engine)** measured 41–43× real time through FluidAudio's
+  Kokoro conversion, but it is half precision, third-party, Swift-only and has
+  OS-specific crash reports; the owner rejected FluidAudio. Not pursued.
+- Steps 4–7 and 8.2–8.5 remain open.
+
 ## Where the time goes today
 
 Real conversions from the app's job records:
@@ -42,15 +56,16 @@ comparing bytes. Checks must use durations, chunk counts and listening.
 
 ## Corrections to earlier advice
 
-- **Core ML is ruled out.** It loads, but gives no speed-up on this model.
+- **ONNX Runtime's Core ML add-on is ruled out.** It loads, but gives no
+  speed-up on this model. (A native Core ML conversion was later measured at
+  41–43×; see Status.)
 - **Faster phonemization is not a speed win.** Planning takes about 5 seconds
   per book. The fix is still worth making because it makes parallel synthesis
   simpler and avoids repeated work (see step 2).
 - **The manifest rewrite cost is real but small.** A 1,888-chunk book rewrites
   a manifest that grows to 874 KB, about 0.8 GB written in total. That's
   seconds to tens of seconds, not minutes.
-- **MLX on the GPU (5–8×) is an untested estimate.** Treat it as research
-  (step 9), not a plan.
+- **MLX on the GPU** was later measured at 23–25× real time (see Status).
 
 ## Expected result
 
@@ -216,16 +231,14 @@ audit and the sandbox harness.
 
 ---
 
-## Phase 4: Research (only after phases 1–2)
+## Phase 4: GPU narration (done)
 
-### 9. MLX on the GPU: prototype and measure first
+### 9. MLX on the GPU
 
-- Benchmark Kokoro-82M under MLX on this Mac, using the same text as above.
-- Decide only on measured results: speed, listening parity, model size, and
-  whether it runs inside the sandboxed frozen helper. Also check licence and
-  dependency notices (MLX is MIT; check the MLX Kokoro port's text-to-phoneme
-  dependencies).
-- Proceed only if it clearly beats the parallel CPU path (about 13×).
+Implemented as the default engine (see Status and `Engine/README.md`). Still to
+verify: the production sandbox harness with a signing identity, a clean
+Apple Silicon Mac at the macOS 15.6 minimum, an 8 GB Mac's memory headroom
+(GPU peak 3.7 GB), and older/smaller GPUs' speed.
 
 ---
 
@@ -234,7 +247,7 @@ audit and the sandbox harness.
 1. Steps 1–3 together (one engine change, one test cycle), plus step 8.1.
 2. Step 6, then step 7 (each needs a listening check by the owner).
 3. Steps 4, 5 and 8.2–8.5.
-4. Step 9 only if more speed is still wanted.
+4. Step 9 is done; its remaining verification is listed under Phase 4.
 
 General rules for every step:
 

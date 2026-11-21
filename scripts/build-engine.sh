@@ -9,4 +9,5 @@ cd "$PROJECT"
 export PYINSTALLER_CONFIG_DIR="$PROJECT/build/engine-cache"
 "$PYTHON" -m PyInstaller --noconfirm --clean \
   --distpath build/engine-dist --workpath build/engine-work scripts/engine.spec
-"$PYTHON" -m pip freeze > Distribution/requirements-portable.lock
+# MLX is installed from its macOS 15 wheels (see prepare-portable.sh); record versions, not local wheel paths.
+"$PYTHON" -m pip freeze | sed -E 's/^(mlx|mlx-metal) @ file:.*\/(mlx|mlx_metal)-([0-9.]+)-.*$/\1==\3/' > Distribution/requirements-portable.lock

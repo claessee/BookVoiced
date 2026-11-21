@@ -37,6 +37,13 @@ final class BookVoicedIntegrationTests: XCTestCase {
         XCTAssertEqual(model.completedURL, output)
         let embeddedCover = try await AudiobookArtwork.embeddedCover(in: output)
         XCTAssertEqual(embeddedCover, originalCover, "An EPUB's original cover must be preserved")
+        // Apple Silicon Macs narrate on the GPU (MLX) inside the sandboxed helper; the CPU is only a fallback.
+        let manifests = FileManager.default.enumerator(at: root.appendingPathComponent("jobs"), includingPropertiesForKeys: nil)?
+            .compactMap { $0 as? URL }.filter { $0.lastPathComponent == "manifest.json" } ?? []
+        let engines = try manifests.compactMap { url -> String? in
+            (try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])?["engine"] as? String
+        }
+        XCTAssertEqual(engines, ["mlx-gpu"], "The sandboxed helper should narrate on the GPU")
         let original = try Data(contentsOf: output)
         XCTAssertGreaterThan(original.count, 1000)
         model.convert(to: output, epub: input, overwrite: false)

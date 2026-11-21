@@ -8,6 +8,14 @@ if [[ ! -x build/portable/python/bin/python3 ]]; then
   curl --fail --location 'https://github.com/astral-sh/python-build-standalone/releases/download/20260929/cpython-3.12.14%2B20260929-aarch64-apple-darwin-install_only.tar.gz' -o build/portable/python.tar.gz
   tar -xzf build/portable/python.tar.gz -C build/portable
 fi
+# MLX (GPU narration): install the macOS 15 build explicitly. On a newer Mac pip
+# would otherwise pick the macOS 26 build, which cannot run on BookVoiced's 15.6 minimum.
+MLX_VERSION=0.32.4
+mkdir -p build/portable/mlx-wheels
+build/portable/python/bin/python3 -m pip download --no-cache-dir --no-deps --only-binary=:all: \
+  --platform macosx_15_0_arm64 --python-version 3.12 --implementation cp --abi cp312 \
+  -d build/portable/mlx-wheels "mlx==$MLX_VERSION" "mlx-metal==$MLX_VERSION"
+build/portable/python/bin/python3 -m pip install --no-cache-dir --no-deps build/portable/mlx-wheels/*macosx_15_0_arm64.whl
 build/portable/python/bin/python3 -m pip install --no-cache-dir -r Distribution/requirements-portable.lock
 if [[ ! -x build/portable/ffmpeg-install/bin/ffmpeg ]]; then
   curl --fail --location https://ffmpeg.org/releases/ffmpeg-8.0.1.tar.xz -o build/portable/ffmpeg-8.0.1.tar.xz

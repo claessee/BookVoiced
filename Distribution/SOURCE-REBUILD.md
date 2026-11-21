@@ -24,7 +24,8 @@ scripts/build-engine.sh
 scripts/build-portable.sh
 ```
 
-`prepare-portable.sh` contains the exact FFmpeg configure switches, including
+`prepare-portable.sh` installs MLX 0.32.4 from its macOS 15 wheels explicitly
+(newer Macs would otherwise receive the macOS 26 build) and contains the exact FFmpeg configure switches, including
 static libraries, native AAC, disabled GPL/nonfree features and no network.
 `build-native-libraries.sh` records the eSpeak and libsndfile builds. eSpeak's
 modifications are the larger `N_PATH_HOME=4096` and a conditional disabling the
@@ -33,7 +34,7 @@ Reapply these local changes to the supplied upstream source when rebuilding.
 
 The model manifest `verified-models.json` records download URLs and SHA-256 hashes
 and is included in the source assets. Place those exact files in
-`Engine/models/`. Model weights keep Apache-2.0; their attribution
+`Engine/models/` (the ONNX model, the voices and the two MLX files). Model weights keep Apache-2.0; their attribution
 is retained with the dependency sources. Models are not original application code.
 
 ## LGPL: libiconv inside the lxml extension
