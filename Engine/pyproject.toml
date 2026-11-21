@@ -1,0 +1,23 @@
+[project]
+name = "epub-to-m4b"
+version = "0.1.0"
+description = "A local DRM-free EPUB to chaptered M4B converter for macOS"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+  "EbookLib==0.20",
+  "kokoro-onnx==0.6.1",
+  "soundfile==0.14.0",
+]
+
+[project.scripts]
+epub-to-m4b = "epub_to_m4b.cli:main"
+
+[build-system]
+requires = ["setuptools==80.9.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.uv]
+package = true

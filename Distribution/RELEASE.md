@@ -12,7 +12,7 @@ signed; no Apple notarization upload was recorded. The `BookVoiced-notary`
 Keychain profile was reported configured. The app-source snapshot matched the
 working source at preparation; `aacfc8f` was pushed to private `main`. Use
 `SOURCE-MANIFEST.json` and the local source archives to check exact
-correspondence. The external converter is not backed up by app Git history.
+correspondence. (That candidate predates moving the engine into `Engine/`.)
 
 The candidate included final notices and licences. Claes verified **Licences
 and Sources** opens the bundled README.txt. Text-input checks passed; the native
@@ -95,6 +95,6 @@ Use a numeric GitHub release tag such as `v1.0.0` that matches the app's marketi
 
 Complete [ACCEPTANCE.md](ACCEPTANCE.md) on the exact signed candidate. Test another Apple Silicon Mac, ideally macOS 15.6, without Python/Homebrew and offline. Download via a browser so Gatekeeper sees quarantine; install and open normally. Do not disable Gatekeeper or strip quarantine to claim acceptance. Verify manual and watched-folder work, chapters/artwork, cancellation/recovery and actual M4B listening/player import.
 
-After all gates, publish the notarized DMG, app source, converter source, dependency sources/notices and SHA256SUMS **together on the same GitHub Release**, with clear free source links. GitHub's automatic repository ZIP omits the external converter and collected dependencies. Keep version-matched assets available; a floating branch is insufficient. Check asset size limits before upload. Public downloads from a private repository are unavailable to unauthenticated users: Claes must approve a public repository or a separate public distribution repository.
+After all gates, publish the notarized DMG, app source (including `Engine/`), dependency sources/notices and SHA256SUMS **together on the same GitHub Release**, with clear free source links. GitHub's automatic repository ZIP omits the model weights and collected dependencies. Keep version-matched assets available; a floating branch is insufficient. Check asset size limits before upload. Public downloads from a private repository are unavailable to unauthenticated users: Claes must approve a public repository or a separate public distribution repository.
 
 [Apple: Developer ID certificates](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/) · [Apple: custom notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)

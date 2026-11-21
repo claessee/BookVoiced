@@ -21,6 +21,6 @@ Date: 2026-10-24
 
 ## Reproduction and limits
 
-After preparing the external converter and building the Release app, run `zsh Verification/Artwork/run-sandbox-check.sh` for the independent sandbox and artwork harness. Ordinary native tests are documented in the root README.
+After placing the model files in `Engine/models/` and building the Release app, run `zsh Verification/Artwork/run-sandbox-check.sh` for the independent sandbox and artwork harness. Ordinary native tests are documented in the root README.
 
 Finder custom icons are filesystem metadata and are additional to the portable embedded artwork. Local verification does not establish iCloud propagation of Finder metadata, phone-player behavior, acceptance on another Mac, public distribution signing, notarization, or App Store release.

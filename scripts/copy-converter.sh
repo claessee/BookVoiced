@@ -4,7 +4,7 @@ set -eu
 SOURCE="${BOOKVOICED_BACKEND_ROOT}/src/epub_to_m4b"
 DESTINATION="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Converter/epub_to_m4b"
 if [ ! -f "$SOURCE/cli.py" ]; then
-    echo "error: Set BOOKVOICED_BACKEND_ROOT to the existing epub-to-m4b repository."
+    echo "error: Engine source missing at $SOURCE (BOOKVOICED_BACKEND_ROOT defaults to \$SRCROOT/Engine)."
     exit 1
 fi
 mkdir -p "$DESTINATION"

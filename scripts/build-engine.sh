@@ -1,7 +1,7 @@
 #!/bin/zsh
 set -euo pipefail
 PROJECT="$(cd "$(dirname "$0")/.." && pwd)"
-BACKEND="${BOOKVOICED_BACKEND_ROOT:-$PROJECT/../../epub-to-m4b}"
+BACKEND="${BOOKVOICED_BACKEND_ROOT:-$PROJECT/Engine}"
 PYTHON="${BOOKVOICED_PACKAGING_PYTHON:-$PROJECT/build/portable/python/bin/python3}"
 [[ -x "$PYTHON" ]] || { print -u2 'Run scripts/prepare-portable.sh first.'; exit 1; }
 export BOOKVOICED_BACKEND_ROOT="$BACKEND"

@@ -13,7 +13,7 @@ Apple Silicon, macOS 15.6+: preserve native menu-bar, manual and watched-folder 
 
 ## Boundaries and invariants
 
-- The converter is external: build-only `BOOKVOICED_BACKEND_ROOT` defaults to `../../epub-to-m4b`. Do not vendor, move or commit it, or reimplement extraction, synthesis, recovery, packaging or audio verification in Swift. Get authorization for converter edits; this repo does not back it up.
+- The project is self-contained. The Python narration engine (extraction, synthesis, recovery, packaging, audio verification) is tracked in [`Engine/`](Engine/README.md); `BOOKVOICED_BACKEND_ROOT` defaults to `$(SRCROOT)/Engine`. Do not depend on any folder outside this repository and do not reimplement the engine in Swift. Model weights in `Engine/models/` stay local and git-ignored; `verified-models.json` records their sources and SHA-256.
 - Keep App Sandbox, narrow entitlements, helper inheritance and signing; no broad filesystem or network exceptions. Hold native grants for access, keep inputs immutable, convert inside the container and atomically publish only verified M4Bs through the destination grant. Require explicit overwrite approval; number automatic collisions.
 - Keep the shared serial narration lane, persistent deduplication, cancellation, interrupted-job recovery and failed-save retry without resynthesis. Closing the workspace keeps monitoring; quit stops both workers safely and cleans up helper process groups.
 - Preserve EPUB covers and local `AudiobookArtwork` fallback: preview matches embedded art; Finder icons are separate. For artwork-only replacement, retain the local original and verify audio and chapter timing are unchanged; do not regenerate speech.

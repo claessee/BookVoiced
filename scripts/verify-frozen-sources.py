@@ -8,7 +8,7 @@ import sys
 from PyInstaller.archive.readers import CArchiveReader, ZlibArchiveReader
 
 project = Path(__file__).resolve().parents[1]
-backend = Path(os.environ.get('BOOKVOICED_BACKEND_ROOT', project / '../../epub-to-m4b')).resolve()
+backend = Path(os.environ.get('BOOKVOICED_BACKEND_ROOT', project / 'Engine')).resolve()
 engine = project / 'build/engine-dist/BookVoicedEngine.app/Contents/MacOS/bookvoiced-engine'
 # Read the PYZ from the actual shipped executable, not a possibly stale work cache.
 archive = CArchiveReader(str(engine))
@@ -21,7 +21,7 @@ for name in pyz.toc:
         source = backend / 'src' / relative.with_suffix('.py')
         if not source.exists():
             source = backend / 'src' / relative / '__init__.py'
-        label = 'converter/src/' + str(source.relative_to(backend / 'src'))
+        label = 'BookVoiced/Engine/src/' + str(source.relative_to(backend / 'src'))
     elif name == 'sandbox_espeak':
         source = project / 'scripts/sandbox_espeak.py'
         label = 'BookVoiced/scripts/sandbox_espeak.py'

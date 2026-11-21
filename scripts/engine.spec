@@ -3,7 +3,7 @@ from pathlib import Path
 from PyInstaller.utils.hooks import collect_all, copy_metadata
 
 project = Path(SPECPATH).parent
-backend = Path(os.environ.get('BOOKVOICED_BACKEND_ROOT', project / '../../epub-to-m4b')).resolve()
+backend = Path(os.environ.get('BOOKVOICED_BACKEND_ROOT', project / 'Engine')).resolve()
 datas, binaries, hiddenimports = [], [], []
 for package in ('kokoro_onnx', 'espeakng_loader', 'phonemizer', 'onnxruntime', 'soundfile'):
     data, binary, imports = collect_all(package)

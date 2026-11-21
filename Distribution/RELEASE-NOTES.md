@@ -8,8 +8,7 @@ and local fallback artwork. No Python/Homebrew installation or narration account
 ## Assets to publish together after approval
 
 - Final Developer ID signed, notarized and stapled `BookVoiced-arm64-….dmg`.
-- `BookVoiced-source.tar.gz`: native app, build scripts, tests and documentation.
-- `BookVoiced-converter-source.tar.gz`: separate converter matching the engine.
+- `BookVoiced-source.tar.gz`: native app, narration engine (`Engine/`), build scripts, tests and documentation.
 - `BookVoiced-dependency-sources.tar.gz`: dependency source archives and notices.
 - `SOURCE-MANIFEST.json`, `SHA256SUMS` and `INSTALL.md`.
 

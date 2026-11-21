@@ -64,11 +64,11 @@ M4B compatibility, file import, and playback behavior depend on the chosen playe
 
 ## Repository and build boundary
 
-This repository contains the native SwiftUI app, its tests, production icon assets, and build/distribution tooling.
+This repository is self-contained: it holds the native SwiftUI app, its tests, the Python narration engine in `Engine/`, production icon assets, and build/distribution tooling. Nothing outside this folder is needed to build.
 
-The Python converter belongs to a separate project. Its source, runtime, models, and generated copies are excluded from this repository. At build time, `BOOKVOICED_BACKEND_ROOT` identifies that external project; the existing default is `../../epub-to-m4b`. The converter remains responsible for extraction, speech synthesis, recovery, M4B packaging, and audio verification. BookVoiced supplies the native interface, queue, file-access lifecycle, and local fallback-cover composition.
+The engine (`Engine/src/epub_to_m4b`) is responsible for extraction, speech synthesis, recovery, M4B packaging, and audio verification. BookVoiced's Swift code supplies the native interface, queue, file-access lifecycle, and local fallback-cover composition. `BOOKVOICED_BACKEND_ROOT` defaults to `$(SRCROOT)/Engine`.
 
-A fresh clone therefore needs the external converter and build dependencies prepared separately. A packaged standalone app includes its frozen narration helper and required runtime resources. See [README.md](README.md) for engineering instructions and [Distribution/RELEASE.md](Distribution/RELEASE.md) for distribution requirements.
+The Kokoro model weights (`Engine/models/kokoro-v1.0.onnx`, `voices-v1.0.bin`) are too large for Git and stay local and git-ignored; `Engine/models/verified-models.json` records their download URLs, sizes and SHA-256. A fresh clone needs those two files placed in `Engine/models/` and the portable runtime prepared. A packaged standalone app includes its frozen narration helper and required runtime resources. See [README.md](README.md) for engineering instructions and [Distribution/RELEASE.md](Distribution/RELEASE.md) for distribution requirements.
 
 ## Delivery status
 

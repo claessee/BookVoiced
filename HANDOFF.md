@@ -12,6 +12,12 @@ attempt stopped before compilation for a missing Mac Development signing
 identity/private key; no tests ran in that attempt. No matching newer signed
 candidate or acceptance is established.
 
+On 21 November 2026 the narration engine source moved into this repository
+(`Engine/`; build default `$(SRCROOT)/Engine`). With the old external folder
+moved aside, the frozen engine was rebuilt and matched `Engine/src`, the
+Debug test suite passed (28 tests, 1 expected skip) and the engine resume check
+passed. Model weights stay local and git-ignored in `Engine/models/`.
+
 Claes later reported one full conversion and cancelling another. The tested
 build and listening satisfaction are unconfirmed. Keep these runs as owner
 evidence, with release acceptance still open.
@@ -31,7 +37,8 @@ evidence, with release acceptance still open.
 
 ## Task references
 
-For preparation and approvals, see [release procedures](Distribution/RELEASE.md).
+For conversion speed and listening-quality work, see
+[PERFORMANCE-PLAN.md](PERFORMANCE-PLAN.md). For preparation and approvals, see [release procedures](Distribution/RELEASE.md).
 For source and notices, see [compliance](Distribution/COMPLIANCE.md),
 [native dependencies](Distribution/NATIVE-DEPENDENCIES.md) and [rebuilding](Distribution/SOURCE-REBUILD.md).
 For dated evidence, see [portable](Verification/Portable/REPORT.md),

@@ -8,9 +8,10 @@ investigations are closed. No public release, repository visibility change or Ap
 by preparation.
 
 Claes approved AGPL-3.0-or-later on 29 October 2026 for the original app,
-external converter and integration code. Upstream licences remain intact.
+narration engine and integration code. Upstream licences remain intact.
 The process boundary between Swift and Python is not being used to justify a
-proprietary exception. The source assets keep both projects separately identifiable.
+proprietary exception. Since 21 November 2026 the engine source is part of this
+repository (`Engine/`) and ships in the app source asset.
 
 ## Existing stack and obligations
 
@@ -31,7 +32,7 @@ proprietary exception. The source assets keep both projects separately identifia
 
 Free price does not remove these obligations. Publish version-matched source
 assets free beside the DMG, not merely a floating repository branch or third-party
-links. GitHub's automatic source ZIP omits the external converter and dependencies.
+links. GitHub's automatic source ZIP omits the model weights and collected dependencies.
 
 ## Completed source preparation
 

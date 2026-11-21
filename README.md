@@ -33,7 +33,7 @@ Manual and automatic synthesis share one narration lane; manual inspection remai
 
 Open `BookVoiced.xcodeproj`, choose the shared **BookVoiced** scheme, and Run. Requires macOS 15.6 or later and Xcode 15 or later (verified with Xcode 27).
 
-The build copies Python source directly from the existing converter repository; it does not maintain another backend implementation. `BOOKVOICED_BACKEND_ROOT` defaults to `$(SRCROOT)/../../epub-to-m4b`. If either repository moves, change that build setting to the converter folder.
+The project is self-contained. The narration engine's Python source is tracked in `Engine/` (see [Engine/README.md](Engine/README.md)), and the build copies and freezes it from there. `BOOKVOICED_BACKEND_ROOT` defaults to `$(SRCROOT)/Engine`. The Kokoro model weights are git-ignored and must be present in `Engine/models/`; `verified-models.json` lists their URLs and SHA-256.
 
 ```sh
 xcodebuild -project BookVoiced.xcodeproj -scheme BookVoiced \
@@ -41,7 +41,7 @@ xcodebuild -project BookVoiced.xcodeproj -scheme BookVoiced \
   -derivedDataPath build/DerivedData build
 ```
 
-The resulting app is `build/DerivedData/Build/Products/Release/BookVoiced.app`. `scripts/build-and-open.sh` builds it and connects the adjacent converter automatically. It accepts a `BOOKVOICED_BACKEND_ROOT` environment override.
+The resulting app is `build/DerivedData/Build/Products/Release/BookVoiced.app`. `scripts/build-and-open.sh` builds it using `Engine/`. It accepts a `BOOKVOICED_BACKEND_ROOT` environment override.
 
 ## Portable offline app
 
@@ -88,7 +88,7 @@ All included sections are narrated. Selecting a section only chooses which text/
 - `scripts/`: canonical-source build copy, build-and-open helper, icon asset formatting.
 - `Design/`: original generated icon artwork and design brief.
 - `Verification/`: build/test evidence and smoke-test output (large generated audio is ignored).
-- Existing `epub-to-m4b/src/epub_to_m4b/`: the sole extraction, TTS, recovery, packaging, and verification implementation.
+- `Engine/src/epub_to_m4b/`: the sole extraction, TTS, recovery, packaging, and verification implementation. `Engine/tests/` holds its resume/fixture checks; `Engine/models/` holds the local, git-ignored model weights.
 
 ## Process and recovery behavior
 

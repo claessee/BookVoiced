@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / '../../epub-to-m4b/src'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'Engine/src'))
 from epub_to_m4b.text_reader import inspect_text
 
 

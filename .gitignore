@@ -6,9 +6,12 @@
 /.swiftpm/
 /Distribution/Notices/
 
-# The Python converter belongs to another project. Never vendor its source here.
-epub-to-m4b/
-epub_to_m4b/
+# The narration engine source lives in Engine/ and is tracked. Its model
+# weights, jobs and test outputs stay local; verified-models.json is tracked.
+/Engine/models/*
+!/Engine/models/verified-models.json
+/Engine/jobs/
+/Engine/build/
 /Converter/
 /BookVoiced/Resources/Converter/
 /models/

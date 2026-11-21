@@ -1,13 +1,13 @@
 # Source, modification and rebuilding
 
-The original app, converter and integration code are licensed under
+The original app, narration engine and integration code are licensed under
 AGPL-3.0-or-later. Dependency licences remain intact. These instructions
 accompany the corresponding-source release.
 
 ## Layout and full build
 
-Extract the app archive as `BookVoiced/`, converter as sibling `epub-to-m4b/`,
-and dependency archive as `Dependencies/`. Copy `Dependencies/` to the app's
+Extract the app archive as `BookVoiced/` (it includes the engine in
+`BookVoiced/Engine/`) and the dependency archive as `Dependencies/`. Copy `Dependencies/` to the app's
 `Distribution/Notices/` (or set the source-directory override below). The generated
 source manifests record file hashes, including local changes; a Git commit alone
 does not describe an uncommitted release preparation.
@@ -18,7 +18,6 @@ app narrates offline. No owner signing key is needed to make a local modified ap
 
 ```sh
 cd BookVoiced
-export BOOKVOICED_BACKEND_ROOT="$PWD/../epub-to-m4b"
 scripts/prepare-portable.sh
 scripts/build-native-libraries.sh
 scripts/build-engine.sh
@@ -33,8 +32,8 @@ unused Sonic download; libsndfile's optional external codecs/MPEG are disabled.
 Reapply these local changes to the supplied upstream source when rebuilding.
 
 The model manifest `verified-models.json` records download URLs and SHA-256 hashes
-and is included in the source assets. Place those exact files in the external
-converter's `models/` directory. Model weights keep Apache-2.0; their attribution
+and is included in the source assets. Place those exact files in
+`Engine/models/`. Model weights keep Apache-2.0; their attribution
 is retained with the dependency sources. Models are not original application code.
 
 ## LGPL: libiconv inside the lxml extension
@@ -75,7 +74,7 @@ replace it in your prepared runtime's `_soundfile_data/`, rebuild the engine/app
 
 ## Modifying and signing your build
 
-Complete preferred source for the app, converter and integration/build scripts
+Complete preferred source for the app, engine and integration/build scripts
 is supplied with each public release, rather than only compiled objects.
 This supports an LGPL 2.1 section 6(a) source/relink route. No additional EULA or
 restriction on modification/reverse engineering for debugging library changes is

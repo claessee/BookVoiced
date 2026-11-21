@@ -9,7 +9,7 @@ import tarfile
 
 project = Path(__file__).resolve().parents[1]
 destination = Path(sys.argv[1]).resolve()
-backend = Path(os.environ.get('BOOKVOICED_BACKEND_ROOT', project / '../../epub-to-m4b')).resolve()
+backend = Path(os.environ.get('BOOKVOICED_BACKEND_ROOT', project / 'Engine')).resolve()
 destination.mkdir(parents=True, exist_ok=True)
 
 
@@ -53,27 +53,26 @@ for p in (project / 'Verification').rglob('*'):
     if p.suffix in {'.swift', '.sh'}:
         app_sources.append((p, 'BookVoiced/' + str(p.relative_to(project))))
 
-converter_sources = [(p, 'epub-to-m4b/src/' + str(p.relative_to(backend / 'src')))
-                     for p in (backend / 'src').rglob('*.py')]
-for name in ('pyproject.toml', 'README.md', 'LICENSE', 'LICENSE.txt', 'LICENSE.md', 'BOOKVOICED-LICENSE.md'):
-    p = backend / name
-    if p.is_file():
-        converter_sources.append((p, 'epub-to-m4b/' + name))
-if not (backend / 'LICENSE').is_file():
-    raise SystemExit('The licensed external converter must include its LICENSE file.')
-converter_sources.append((backend / 'models/verified-models.json', 'epub-to-m4b/models/verified-models.json'))
-if not converter_sources:
-    raise SystemExit('External converter source missing')
+# The narration engine is part of the app source; model weights are excluded
+# (verified-models.json records their download URLs, sizes and SHA-256).
+engine_sources = [(p, 'BookVoiced/Engine/src/' + str(p.relative_to(backend / 'src')))
+                  for p in (backend / 'src').rglob('*.py')]
+if not engine_sources:
+    raise SystemExit('Engine source missing')
+engine_sources += [(p, 'BookVoiced/Engine/tests/' + p.name) for p in (backend / 'tests').glob('*.py')]
+for name in ('pyproject.toml', 'requirements.lock', 'README.md', 'models/verified-models.json'):
+    if (backend / name).is_file():
+        engine_sources.append((backend / name, 'BookVoiced/Engine/' + name))
+app_sources += engine_sources
 
 dependencies = [(p, 'Dependencies/' + str(p.relative_to(project / 'Distribution/Notices')))
                 for p in (project / 'Distribution/Notices').rglob('*')]
 sources = [write_archive('BookVoiced-source.tar.gz', app_sources),
-           write_archive('BookVoiced-converter-source.tar.gz', converter_sources),
            write_archive('BookVoiced-dependency-sources.tar.gz', dependencies)]
 head = subprocess.check_output(['git', '-C', str(project), 'rev-parse', 'HEAD'], text=True).strip()
 (destination / 'SOURCE-MANIFEST.json').write_text(json.dumps({
     'base_app_commit': head, 'working_tree_snapshot': True,
-    'original_code_licence': 'AGPL-3.0-or-later for original app, converter and integration code',
+    'original_code_licence': 'AGPL-3.0-or-later for original app, engine and integration code',
     'archives': sources,
 }, indent=2) + '\n')
-print('Prepared separate app, external converter and dependency source archives.')
+print('Prepared app (including engine) and dependency source archives.')
