@@ -45,7 +45,7 @@ The resulting app is `build/DerivedData/Build/Products/Release/BookVoiced.app`. 
 
 ## Portable offline app
 
-The portable build includes a frozen Python 3.12.14 engine, the Kokoro FP32 model for both the GPU (Apple MLX) and the CPU (ONNX Runtime) with all 28 English voices, eSpeak NG, libsndfile, FFmpeg, and ffprobe. Narration runs on the GPU and falls back to the CPU automatically if the GPU is unavailable or fails mid-book (`EPUB_TO_M4B_ACCELERATOR=cpu|gpu` forces one for testing). Python, Homebrew, an account, and model downloads are unnecessary on the destination Mac. This distribution is for **Apple Silicon and macOS 15.6 or later**. Intel support requires a separate compatible runtime build.
+The portable build includes a frozen Python 3.12.14 engine, one copy of the Kokoro FP32 model run by Apple MLX on the GPU, or on the CPU as fallback, with all 28 English voices, eSpeak NG, libsndfile, FFmpeg, and ffprobe. Narration runs on the GPU and falls back to the CPU automatically if the GPU is unavailable or fails mid-book (`EPUB_TO_M4B_ACCELERATOR=cpu|gpu` forces one for testing). Python, Homebrew, an account, and model downloads are unnecessary on the destination Mac. This distribution is for **Apple Silicon and macOS 15.6 or later**. Intel support requires a separate compatible runtime build.
 
 ```sh
 scripts/build-portable.sh
@@ -61,7 +61,7 @@ The packaging scripts use a pinned portable Python rather than Homebrew Python, 
 
 Both Debug and Release enable App Sandbox and include the frozen engine by default. Prepare it with `scripts/build-portable.sh` before building on a new checkout. External Python environments cannot be executed through a user-selected file grant; the app requires its included engine. `BOOKVOICED_BACKEND_ROOT` remains a build-time source/model location only.
 
-The engine loads the signed eSpeak library directly from its bundle, sharing one instance per serial helper process instead of creating temporary executable copies. ONNX telemetry is disabled before runtime initialization.
+The engine loads the signed eSpeak library directly from its bundle, sharing one instance per serial helper process instead of creating temporary executable copies.
 
 The app has App Sandbox, user-selected read/write access, and app-scoped security bookmarks for the selected watch folders. The engine, FFmpeg, and ffprobe each have exactly the App Sandbox and sandbox-inheritance entitlements. Libraries receive code signatures without executable entitlements. Xcode signs nested code with its selected signing identity before signing the main app; `scripts/sign-app.sh` preserves the same sandbox configuration during distribution signing. `scripts/audit-sandbox.py App.app` rejects missing helpers, unexpected sandbox permissions, and invalid nested signatures. Use `--development` for Xcode development signatures, which also contain `get-task-allow`; distribution auditing rejects that debugging entitlement.
 

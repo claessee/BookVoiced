@@ -68,7 +68,7 @@ This repository is self-contained: it holds the native SwiftUI app, its tests, t
 
 The engine (`Engine/src/epub_to_m4b`) is responsible for extraction, speech synthesis, recovery, M4B packaging, and audio verification. BookVoiced's Swift code supplies the native interface, queue, file-access lifecycle, and local fallback-cover composition. `BOOKVOICED_BACKEND_ROOT` defaults to `$(SRCROOT)/Engine`.
 
-The Kokoro model weights (`Engine/models/kokoro-v1.0.onnx`, `voices-v1.0.bin`) are too large for Git and stay local and git-ignored; `Engine/models/verified-models.json` records their download URLs, sizes and SHA-256. A fresh clone needs those two files placed in `Engine/models/` and the portable runtime prepared. A packaged standalone app includes its frozen narration helper and required runtime resources. See [README.md](README.md) for engineering instructions and [Distribution/RELEASE.md](Distribution/RELEASE.md) for distribution requirements.
+The Kokoro model files (`Engine/models/kokoro-v1_0-mlx.safetensors`, `kokoro-v1_0-mlx-config.json`, `voices-v1.0.bin`) are too large for Git and stay local and git-ignored; `Engine/models/verified-models.json` records their download URLs, sizes and SHA-256. A fresh clone needs those three files placed in `Engine/models/` and the portable runtime prepared. A packaged standalone app includes its frozen narration helper and required runtime resources. See [README.md](README.md) for engineering instructions and [Distribution/RELEASE.md](Distribution/RELEASE.md) for distribution requirements.
 
 ## Delivery status
 

@@ -69,17 +69,14 @@ for package in json.loads((output.parent / "DEPENDENCIES.json").read_text()):
         info = json.load(response)
     candidates = [item for item in info["urls"] if item["packagetype"] == "sdist"]
     if len(candidates) != 1:
-        if name.lower() == "flatbuffers":
-            fetch(f"https://codeload.github.com/google/flatbuffers/tar.gz/refs/tags/v{version}",
-                  f"flatbuffers-{version}.tar.gz")
+        if name.lower() in {"mlx", "mlx-metal"}:
+            # Both wheels are built from the one MLX source release.
+            fetch(f"https://codeload.github.com/ml-explore/mlx/tar.gz/refs/tags/v{version}",
+                  f"mlx-{version}.tar.gz")
             continue
         if name.lower() == "espeakng-loader":
             fetch("https://codeload.github.com/thewh1teagle/espeakng-loader/tar.gz/0ddc87adf77e5850d7eeb542ac8a87d421b64daa",
                   "espeakng-loader-0.2.4.tar.gz")
-            continue
-        if name.lower() == "onnxruntime":
-            fetch(f"https://codeload.github.com/microsoft/onnxruntime/tar.gz/refs/tags/v{version}",
-                  f"onnxruntime-{version}.tar.gz")
             continue
         raise RuntimeError(f"Expected one source distribution for {name} {version}")
     item = candidates[0]

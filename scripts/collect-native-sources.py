@@ -64,27 +64,9 @@ for component, info in downloads.items():
         continue
     fetch(info['url'], 'python-' + info['url'].rsplit('/', 1)[-1], info['sha256'])
 
-# Preserve all dependency pins and collect source inputs applicable to the arm64
-# CPU/CoreML build. Windows, CUDA, WebGPU, tests and emscripten are not shipped.
-deps = member('onnxruntime-1.30.0.tar.gz', 'cmake/deps.txt').decode()
-(output / 'onnxruntime-deps.txt').write_text(deps)
-excluded = {'microsoft_wil', 'onnx_tensorrt', 'cutlass', 'deep_gemm', 'directx_headers',
-            'cudnn_frontend', 'dawn', 'dawn_agility_sdk', 'vulkan_headers',
-            'google_benchmark', 'googletest', 'tensorboard', 'kleidiai-qmx'}
-excluded.update(line.split(';')[0] for line in deps.splitlines() if line.startswith('protoc_'))
-for line in deps.splitlines():
-    if not line or line.startswith('#'):
-        continue
-    name, url, digest = line.split(';')
-    if name in excluded:
-        continue
-    extension = '.tar.gz' if url.endswith('.tar.gz') else '.tar.xz' if url.endswith('.tar.xz') else '.tar.bz2' if url.endswith('.tar.bz2') else '.zip'
-    fetch(url, 'onnxruntime-' + name + extension, digest, 'sha1')
-
 report.write_text(json.dumps({
     'sources': records,
     'python_static_libraries': sorted(links),
     'python_extensions_in_frozen_libpython_or_bundle': sorted(set(extensions)),
-    'onnxruntime_excluded_platform_test_tool_inputs': sorted(excluded),
-    'scope': 'Pinned upstream CPU/CoreML build inputs; no claim of byte-identical wheel reproduction.',
+    'scope': 'Pinned upstream build inputs; no claim of byte-identical wheel reproduction.',
 }, indent=2) + '\n')

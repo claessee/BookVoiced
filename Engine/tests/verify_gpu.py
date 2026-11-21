@@ -1,4 +1,4 @@
-"""GPU (MLX) narration checks: selection, parity with the CPU engine, fallback and a full conversion.
+"""MLX narration checks: GPU selection, parity with the CPU fallback, fallback, CPU convolutions and a full conversion.
 
 Run from the BookVoiced folder with the prepared runtime:
     PYTHONPATH=Engine/src build/portable/python/bin/python3 Engine/tests/verify_gpu.py
@@ -16,7 +16,7 @@ import numpy as np
 from epub_to_m4b import models, pipeline
 from epub_to_m4b.epub_reader import inspect_epub
 from epub_to_m4b.events import Reporter
-from epub_to_m4b.speech import KokoroEngine, MlxKokoroEngine, plan_chunks
+from epub_to_m4b.speech import KokoroEngine, plan_chunks
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests" / "fixtures" / "two-chapter.epub"
@@ -40,32 +40,40 @@ class Collecting(Reporter):
 def check_selection_and_parity() -> dict:
     os.environ.pop("EPUB_TO_M4B_ACCELERATOR", None)
     gpu, record = models.ensure_models(Reporter())
-    assert isinstance(gpu, MlxKokoroEngine) and record["backend"] == "mlx-gpu", record.get("backend")
+    assert isinstance(gpu, KokoroEngine) and record["backend"] == "mlx-gpu", record.get("backend")
+    spoken = {}
+    for voice in ("af_heart", "bm_george"):
+        gpu.language = "en-gb" if voice.startswith("b") else "en-us"
+        [chunk] = plan_chunks([TEXT], gpu)
+        spoken[voice] = (chunk, gpu.synthesize(chunk.text, voice, 1.0, phonemes=chunk.phonemes))
+    gpu.close()
+
+    # MLX's default device is process-wide, so the CPU engine is loaded only after the GPU work.
     os.environ["EPUB_TO_M4B_ACCELERATOR"] = "cpu"
     try:
         cpu, cpu_record = models.ensure_models(Reporter())
     finally:
         os.environ.pop("EPUB_TO_M4B_ACCELERATOR", None)
-    assert isinstance(cpu, KokoroEngine) and cpu_record["backend"] == "onnx-cpu"
+    assert cpu_record["backend"] == "mlx-cpu" and cpu.active_backend == "mlx-cpu"
 
     results = {}
-    for voice in ("af_heart", "bm_george"):
-        language = "en-gb" if voice.startswith("b") else "en-us"
-        gpu.language = cpu.language = language
-        [chunk] = plan_chunks([TEXT], gpu)
-        assert chunk.phonemes == cpu.phonemize(chunk.text), "Both engines must speak identical phonemes."
-        gpu_audio, gpu_rate = gpu.synthesize(chunk.text, voice, 1.0, phonemes=chunk.phonemes)
+    for voice, (chunk, (gpu_audio, gpu_rate)) in spoken.items():
+        cpu.language = "en-gb" if voice.startswith("b") else "en-us"
+        assert chunk.phonemes == cpu.phonemize(chunk.text), "Both devices must speak identical phonemes."
         cpu_audio, cpu_rate = cpu.synthesize(chunk.text, voice, 1.0, phonemes=chunk.phonemes)
         assert gpu_rate == cpu_rate == 24000
         assert np.isfinite(gpu_audio).all() and np.abs(gpu_audio).max() > 0.05
         ratio = len(gpu_audio) / len(cpu_audio)
-        # Same weights and phonemes: durations differ only by Kokoro's run-to-run variation.
-        assert 0.9 < ratio < 1.1, ratio
+        # Same weights, model code and phonemes: durations agree; only Kokoro's noise source varies.
+        assert 0.97 < ratio < 1.03, ratio
         gpu_rms = float(np.sqrt(np.mean(gpu_audio ** 2)))
         cpu_rms = float(np.sqrt(np.mean(cpu_audio ** 2)))
-        assert 0.7 < gpu_rms / cpu_rms < 1.4, (gpu_rms, cpu_rms)
-        results[voice] = {"duration_ratio": round(ratio, 3), "loudness_ratio": round(gpu_rms / cpu_rms, 3)}
-    gpu.close()
+        assert 0.9 < gpu_rms / cpu_rms < 1.1, (gpu_rms, cpu_rms)
+        length = min(len(gpu_audio), len(cpu_audio))
+        correlation = float(np.corrcoef(gpu_audio[:length], cpu_audio[:length])[0, 1])
+        results[voice] = {"duration_ratio": round(ratio, 3), "loudness_ratio": round(gpu_rms / cpu_rms, 3),
+                          "correlation": round(correlation, 3)}
+    cpu.close()
     return results
 
 
@@ -73,18 +81,55 @@ def check_fallback() -> dict:
     reporter = Collecting()
     engine, _ = models.ensure_models(reporter)
     assert engine.active_backend == "mlx-gpu"
+    run_model = engine._run_model
 
-    def broken(*_args, **_kwargs):
-        raise RuntimeError("simulated GPU failure")
+    def broken_on_gpu(*args, **kwargs):
+        if engine.active_backend == "mlx-gpu":
+            raise RuntimeError("simulated GPU failure")
+        return run_model(*args, **kwargs)
 
-    engine._gpu_synthesize = broken
+    engine._run_model = broken_on_gpu
     audio, rate = engine.synthesize(TEXT, "af_heart", 1.0)
-    assert engine.active_backend == "onnx-cpu" and rate == 24000 and len(audio) > 0
+    assert engine.active_backend == "mlx-cpu" and rate == 24000 and len(audio) > 0
     engine.synthesize("A second sentence after the fallback.", "af_heart", 1.0)
     notices = [m for m in reporter.messages if "continuing on the CPU" in m]
     assert len(notices) == 1, reporter.messages
     engine.close()
     return {"fallback_backend": engine.active_backend, "notices": len(notices)}
+
+
+def check_cpu_convolutions() -> dict:
+    """The CPU matrix-multiply convolutions equal MLX's own, for the model's layer shapes."""
+    import mlx.core as mx
+
+    from epub_to_m4b.mlx_kokoro.convolution import conv1d, conv_transpose1d
+
+    rng = np.random.default_rng(7)
+
+    def arrays(length, in_channels, out_channels, kernel):
+        return (mx.array(rng.standard_normal((1, length, in_channels)).astype(np.float32)),
+                mx.array(rng.standard_normal((out_channels, kernel, in_channels)).astype(np.float32)))
+
+    worst = 0.0
+    with mx.stream(mx.cpu):
+        for length, cin, cout, kernel, stride, padding, dilation in (
+                (126, 512, 512, 5, 1, 2, 1), (281, 1090, 1024, 3, 1, 1, 1), (281, 514, 1024, 1, 1, 0, 1),
+                (900, 128, 128, 11, 1, 25, 5), (900, 128, 22, 7, 1, 3, 1), (600, 22, 256, 12, 6, 3, 1),
+                (562, 1, 1, 3, 2, 1, 1), (40, 64, 64, 3, 1, 3, 3)):
+            x, w = arrays(length, cin, cout, kernel)
+            expected = mx.conv1d(x, w, stride=stride, padding=padding, dilation=dilation)
+            actual = conv1d(x, w, stride=stride, padding=padding, dilation=dilation)
+            assert actual.shape == expected.shape, (actual.shape, expected.shape)
+            worst = max(worst, float(mx.abs(actual - expected).max() / mx.abs(expected).max()))
+        for length, cin, cout, kernel, stride, padding in (
+                (56, 512, 256, 20, 10, 5), (60, 256, 128, 12, 6, 3), (10, 4, 3, 3, 2, 1), (10, 4, 3, 5, 2, 0)):
+            x, w = arrays(length, cin, cout, kernel)
+            expected = mx.conv_transpose1d(x, w, stride=stride, padding=padding)
+            actual = conv_transpose1d(x, w, stride=stride, padding=padding)
+            assert actual.shape == expected.shape, (actual.shape, expected.shape)
+            worst = max(worst, float(mx.abs(actual - expected).max() / mx.abs(expected).max()))
+    assert worst < 1e-4, worst
+    return {"worst_relative_error": worst}
 
 
 def check_conversion(work: Path) -> dict:
@@ -95,6 +140,8 @@ def check_conversion(work: Path) -> dict:
     result = pipeline.convert_book(inspect_epub(FIXTURE), output, "af_heart", 1.0, False, Reporter())
     manifest = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))
     assert manifest["state"] == "verified" and manifest["engine"] == "mlx-gpu", manifest.get("engine")
+    # Jobs interrupted under the earlier ONNX builds keep the same identity and resume.
+    assert manifest["identity"]["model_sha256"] == "beb0d1848dee9a49da392cc3df26958d46cfa35d321edf434f52949153f0df3a"
     engines = {chunk["engine"] for chunk in manifest["chunks"].values()}
     assert engines == {"mlx-gpu"}, engines
     return {"chunks": len(manifest["chunks"]), "duration_seconds": manifest["verified_duration_seconds"],
@@ -108,6 +155,7 @@ def main() -> int:
         "selection_and_parity": check_selection_and_parity(),
         "fallback": check_fallback(),
         "conversion": check_conversion(work),
+        "cpu_convolutions": check_cpu_convolutions(),
     }
     print(json.dumps({"status": "passed", **report}, indent=2))
     return 0

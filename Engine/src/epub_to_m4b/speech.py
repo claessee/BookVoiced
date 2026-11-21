@@ -4,7 +4,7 @@ import ctypes
 import os
 import re
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
@@ -46,20 +46,6 @@ class PlannedChunk:
     phonemes: str
 
 
-class _CancellableSession:
-    """Wrap an ONNX Runtime session so shared RunOptions can cancel active runs."""
-
-    def __init__(self, session, run_options) -> None:
-        self._session = session
-        self._run_options = run_options
-
-    def run(self, output_names, input_feed, run_options=None):
-        return self._session.run(output_names, input_feed, run_options=run_options or self._run_options)
-
-    def __getattr__(self, name: str):
-        return getattr(self._session, name)
-
-
 class SpeechEngine(Protocol):
     name: str
     version: str
@@ -72,168 +58,67 @@ class SpeechEngine(Protocol):
     def synthesize(self, text: str, voice: str, speed: float, *, phonemes: str | None = None) -> tuple[np.ndarray, int]: ...
 
 
-@dataclass
 class KokoroEngine:
-    model_path: Path
-    voices_path: Path
-    intra_op_threads: int | None = None
-    inter_op_threads: int = 1
-    allow_spinning: bool = True
-    _voice_lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
-    _voice_styles: dict[str, np.ndarray] = field(default_factory=dict, init=False, repr=False)
+    """Kokoro-82M through Apple MLX: on the Metal GPU, with the CPU as fallback.
 
-    def __post_init__(self) -> None:
-        import onnxruntime as rt
-        from kokoro_onnx import Kokoro
-        from kokoro_onnx.config import MAX_PHONEME_LENGTH, SAMPLE_RATE
+    One set of full-precision Kokoro v1.0 weights serves both devices. All MLX
+    work happens on one owner thread, so callers may submit from several
+    threads: one chunk is computed while another thread saves the previous one.
 
-        options = rt.SessionOptions()
-        options.intra_op_num_threads = self.intra_op_threads or performance_core_count()
-        options.inter_op_num_threads = self.inter_op_threads
-        if not self.allow_spinning:
-            options.add_session_config_entry("session.intra_op.allow_spinning", "0")
-            options.add_session_config_entry("session.inter_op.allow_spinning", "0")
-
-        session = rt.InferenceSession(
-            str(self.model_path),
-            sess_options=options,
-            providers=["CPUExecutionProvider"],
-        )
-        self._engine = Kokoro.from_session(session, str(self.voices_path))
-        self._run_options = rt.RunOptions()
-        self._cancelled = threading.Event()
-        self._engine.sess = _CancellableSession(session, self._run_options)
-        self.name = "Kokoro ONNX"
-        self.backend = "onnx-cpu"
-        self.preferred_workers = 1 if self.intra_op_threads and self.intra_op_threads >= performance_core_count() else performance_core_count()
-        self.version = "kokoro-v1.0-fp32"
-        self.language = "en-us"
-        self.sample_rate = SAMPLE_RATE
-        self.max_input_length = MAX_PHONEME_LENGTH
-
-    def cancel(self) -> None:
-        self._cancelled.set()
-        self._run_options.terminate = True
-
-    @property
-    def active_backend(self) -> str:
-        return self.backend
-
-    @property
-    def is_cancelled(self) -> bool:
-        return self._cancelled.is_set()
-
-    def phonemize(self, text: str) -> str:
-        return self._engine.tokenizer.phonemize(text, lang=self.language)
-
-    def input_length(self, text: str) -> int:
-        return len(self.phonemize(text))
-
-    def voices(self) -> list[str]:
-        return self._engine.get_voices()
-
-    def _voice_style(self, voice: str) -> np.ndarray:
-        """Cache an immutable array copy per voice so workers never share NpzFile zip reads."""
-        with self._voice_lock:
-            cached = self._voice_styles.get(voice)
-            if cached is None:
-                if voice not in self._engine.voices:
-                    raise ValueError(f"Voice {voice} not found in available voices")
-                cached = np.array(self._engine.get_voice_style(voice), dtype=np.float32, copy=True)
-                cached.setflags(write=False)
-                self._voice_styles[voice] = cached
-            return cached
-
-    def synthesize(self, text: str, voice: str, speed: float, *, phonemes: str | None = None) -> tuple[np.ndarray, int]:
-        if self._cancelled.is_set():
-            raise KeyboardInterrupt
-        resolved = self.phonemize(text) if phonemes is None else phonemes
-        phoneme_length = len(resolved)
-        if phoneme_length > self.max_input_length:
-            raise ValueError(
-                f"A text chunk requires {phoneme_length} phonemes; Kokoro's limit is {self.max_input_length}."
-            )
-        style = self._voice_style(voice)
-        try:
-            audio, sample_rate = self._engine.create(
-                resolved,
-                voice=style,
-                speed=speed,
-                lang=self.language,
-                is_phonemes=True,
-            )
-        except Exception:
-            if self._cancelled.is_set():
-                raise KeyboardInterrupt
-            raise
-        if sample_rate != self.sample_rate or len(audio) == 0 or not np.isfinite(audio).all():
-            raise RuntimeError("Kokoro returned empty, invalid, or unexpected-rate audio.")
-        return np.asarray(audio, dtype=np.float32), sample_rate
-
-
-class MlxKokoroEngine:
-    """Kokoro-82M on the Metal GPU through MLX, with an automatic CPU fallback.
-
-    Text, phonemes, voice styles and silence trimming are exactly those of the
-    ONNX ``KokoroEngine``; only the model computation runs on the GPU, in full
-    precision from the same Kokoro v1.0 weights. All MLX work happens on one
-    owner thread, so callers may submit from several threads: one chunk is
-    computed on the GPU while another thread saves the previous chunk.
-
-    If the GPU fails during a run, the failing chunk and every later chunk are
-    spoken by a lazily created ONNX CPU engine, and ``on_fallback`` is told once.
+    With ``device="gpu"``, a failing GPU chunk switches the engine to the CPU for
+    that chunk and every later one, and ``on_fallback`` is told once. MLX's
+    default device is process-wide, so the switch is permanent for the process.
     """
 
-    backend = "mlx-gpu"
     preferred_workers = 2
 
-    def __init__(self, weights_path: Path, config_path: Path, voices_path: Path, onnx_model_path: Path,
-                 on_fallback=None) -> None:
+    def __init__(self, weights_path: Path, config_path: Path, voices_path: Path, *,
+                 device: str = "gpu", on_fallback=None) -> None:
         import json
         from concurrent.futures import ThreadPoolExecutor
 
-        from kokoro_onnx.config import MAX_PHONEME_LENGTH, SAMPLE_RATE
-        from kokoro_onnx.tokenizer import Tokenizer
+        from .kokoro_text import MAX_PHONEME_LENGTH, SAMPLE_RATE, Tokenizer
 
+        if device not in {"gpu", "cpu"}:
+            raise ValueError(f"Unknown MLX device {device!r}")
         config = json.loads(Path(config_path).read_text(encoding="utf-8"))
         self._tokenizer = Tokenizer(vocab=config["vocab"])
         self._voices = np.load(str(voices_path))
-        self._voices_path = Path(voices_path)
-        self._onnx_model_path = Path(onnx_model_path)
+        self._device = device
         self._on_fallback = on_fallback
-        self._fallback: KokoroEngine | None = None
-        self._fallback_lock = threading.Lock()
         self._voice_lock = threading.Lock()
         self._voice_styles: dict[str, np.ndarray] = {}
         self._cancelled = threading.Event()
         self._owner = ThreadPoolExecutor(max_workers=1, thread_name_prefix="bookvoiced-mlx")
         self._model = self._owner.submit(self._load, Path(weights_path), Path(config_path)).result()
         self.name = "Kokoro MLX"
-        # Same weights and precision as the ONNX engine, so saved chunks stay
-        # reusable when a job resumes on the other backend.
+        # Unchanged since the earlier ONNX engine (same weights and precision),
+        # so saved chunks stay reusable when a job resumes on either device.
         self.version = "kokoro-v1.0-fp32"
         self.language = "en-us"
         self.sample_rate = SAMPLE_RATE
         self.max_input_length = MAX_PHONEME_LENGTH
 
-    @staticmethod
-    def _load(weights_path: Path, config_path: Path):
+    def _load(self, weights_path: Path, config_path: Path):
         import mlx.core as mx
 
         from .mlx_kokoro import load_model
 
-        if not mx.metal.is_available():
+        if self._device == "gpu" and not mx.metal.is_available():
             raise RuntimeError("Metal GPU is not available.")
+        mx.set_default_device(mx.gpu if self._device == "gpu" else mx.cpu)
         return load_model(weights_path, config_path)
 
     @property
+    def backend(self) -> str:
+        return f"mlx-{self._device}"
+
+    @property
     def active_backend(self) -> str:
-        return "onnx-cpu" if self._fallback is not None else self.backend
+        return self.backend
 
     def cancel(self) -> None:
         self._cancelled.set()
-        if self._fallback is not None:
-            self._fallback.cancel()
 
     @property
     def is_cancelled(self) -> bool:
@@ -249,6 +134,7 @@ class MlxKokoroEngine:
         return sorted(self._voices.keys())
 
     def _voice_style(self, voice: str) -> np.ndarray:
+        """Cache an immutable array copy per voice so workers never share NpzFile zip reads."""
         with self._voice_lock:
             cached = self._voice_styles.get(voice)
             if cached is None:
@@ -259,31 +145,42 @@ class MlxKokoroEngine:
                 self._voice_styles[voice] = cached
             return cached
 
-    def _gpu_synthesize(self, phonemes: str, style: np.ndarray, speed: float) -> np.ndarray:
+    def _run_model(self, phonemes: str, style: np.ndarray, speed: float) -> np.ndarray:
         import mlx.core as mx
-        from kokoro_onnx.trim import trim as trim_audio
+
+        from .trim import trim as trim_audio
 
         audio = self._model(phonemes, mx.array(style).reshape(1, -1), speed)
         samples = np.array(audio.astype(mx.float32), copy=True).reshape(-1)
         del audio
         mx.clear_cache()
-        # The same edge trim kokoro-onnx applies to each chunk.
+        # The edge trim kokoro-onnx applied to each chunk.
         samples, _ = trim_audio(samples)
         return samples
 
-    def _cpu_engine(self) -> KokoroEngine:
-        with self._fallback_lock:
-            if self._fallback is None:
-                engine = KokoroEngine(self._onnx_model_path, self._voices_path,
-                                      intra_op_threads=max(1, performance_core_count() // self.preferred_workers),
-                                      inter_op_threads=1, allow_spinning=False)
-                engine.language = self.language
+    def _speak(self, phonemes: str, style: np.ndarray, speed: float) -> np.ndarray | None:
+        """Runs on the owner thread; None means the CPU produced invalid audio."""
+        if self._device == "gpu":
+            try:
+                samples = self._run_model(phonemes, style, speed)
+                if len(samples) > 0 and np.isfinite(samples).all():
+                    return samples
+            except Exception:
                 if self._cancelled.is_set():
-                    engine.cancel()
-                self._fallback = engine
-                if self._on_fallback is not None:
-                    self._on_fallback()
-            return self._fallback
+                    raise KeyboardInterrupt
+            self._switch_to_cpu()
+        if self._cancelled.is_set():
+            raise KeyboardInterrupt
+        samples = self._run_model(phonemes, style, speed)
+        return samples if len(samples) > 0 and np.isfinite(samples).all() else None
+
+    def _switch_to_cpu(self) -> None:
+        import mlx.core as mx
+
+        mx.set_default_device(mx.cpu)
+        self._device = "cpu"
+        if self._on_fallback is not None:
+            self._on_fallback()
 
     def synthesize(self, text: str, voice: str, speed: float, *, phonemes: str | None = None) -> tuple[np.ndarray, int]:
         if self._cancelled.is_set():
@@ -297,18 +194,12 @@ class MlxKokoroEngine:
         if not tokens:
             raise ValueError(f"No phonemes of {resolved!r} are in the model vocabulary")
         voices = self._voice_style(voice)
+        # One style vector per phoneme count, so n tokens use row n - 1.
         style = voices[min(len(tokens), len(voices)) - 1]
-        if self._fallback is None:
-            try:
-                samples = self._owner.submit(self._gpu_synthesize, resolved, style, speed).result()
-                if len(samples) > 0 and np.isfinite(samples).all():
-                    return samples.astype(np.float32, copy=False), self.sample_rate
-            except Exception:
-                if self._cancelled.is_set():
-                    raise KeyboardInterrupt
-        if self._cancelled.is_set():
-            raise KeyboardInterrupt
-        return self._cpu_engine().synthesize(text, voice, speed, phonemes=resolved)
+        samples = self._owner.submit(self._speak, resolved, style, speed).result()
+        if samples is None:
+            raise RuntimeError("Kokoro returned empty or invalid audio.")
+        return samples.astype(np.float32, copy=False), self.sample_rate
 
     def close(self) -> None:
         self._owner.shutdown(wait=False, cancel_futures=True)

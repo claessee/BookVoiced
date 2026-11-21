@@ -18,7 +18,7 @@ Retain this record with the corresponding source release.
   isolated LGPL rebuild helper substitutes validated local source paths for
   network lookups in the running build process. It does not patch the shipped
   lxml extension or replace the application's installed dependencies.
-- **Python packages, CPython and ONNX Runtime**: retain their upstream source and
+- **Python packages and CPython**: retain their upstream source and
   licences. Freezing, signing and packaging do not change those source files.
   BookVoiced's sandbox adapter and JSONL entry point are supplied as integration
   source; the owner approved AGPL-3.0-or-later on 29 October 2026.

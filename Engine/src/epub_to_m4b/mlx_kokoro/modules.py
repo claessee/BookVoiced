@@ -9,6 +9,7 @@ import mlx.core as mx
 import mlx.nn as nn
 
 from .base import BaseModelArgs
+from .convolution import Conv1d, conv1d
 from .istftnet import AdainResBlk1d, ConvWeighted
 
 
@@ -52,7 +53,7 @@ class TextEncoder(nn.Module):
                 if isinstance(layer, (ConvWeighted, nn.LayerNorm)):
                     x = x.swapaxes(2, 1)
                     x = (
-                        layer(x, mx.conv1d)
+                        layer(x, conv1d)
                         if isinstance(layer, ConvWeighted)
                         else layer(x)
                     )
@@ -301,7 +302,7 @@ class ProsodyPredictor(nn.Module):
         # F0 and N blocks
         self.F0 = [
             AdainResBlk1d(
-                d_hid, d_hid, style_dim, dropout_p=dropout, conv_type=mx.conv1d
+                d_hid, d_hid, style_dim, dropout_p=dropout, conv_type=conv1d
             ),
             AdainResBlk1d(
                 d_hid,
@@ -309,20 +310,20 @@ class ProsodyPredictor(nn.Module):
                 style_dim,
                 upsample=True,
                 dropout_p=dropout,
-                conv_type=mx.conv1d,
+                conv_type=conv1d,
             ),
             AdainResBlk1d(
                 d_hid // 2,
                 d_hid // 2,
                 style_dim,
                 dropout_p=dropout,
-                conv_type=mx.conv1d,
+                conv_type=conv1d,
             ),
         ]
 
         self.N = [
             AdainResBlk1d(
-                d_hid, d_hid, style_dim, dropout_p=dropout, conv_type=mx.conv1d
+                d_hid, d_hid, style_dim, dropout_p=dropout, conv_type=conv1d
             ),
             AdainResBlk1d(
                 d_hid,
@@ -330,19 +331,19 @@ class ProsodyPredictor(nn.Module):
                 style_dim,
                 upsample=True,
                 dropout_p=dropout,
-                conv_type=mx.conv1d,
+                conv_type=conv1d,
             ),
             AdainResBlk1d(
                 d_hid // 2,
                 d_hid // 2,
                 style_dim,
                 dropout_p=dropout,
-                conv_type=mx.conv1d,
+                conv_type=conv1d,
             ),
         ]
 
-        self.F0_proj = nn.Conv1d(d_hid // 2, 1, 1, padding=0)
-        self.N_proj = nn.Conv1d(d_hid // 2, 1, 1, padding=0)
+        self.F0_proj = Conv1d(d_hid // 2, 1, 1, padding=0)
+        self.N_proj = Conv1d(d_hid // 2, 1, 1, padding=0)
 
     def __call__(self, texts, style, text_lengths, alignment, m):
         d = self.text_encoder(texts, style, text_lengths, m)

@@ -10,24 +10,29 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .events import Reporter
-from .speech import KokoroEngine, MlxKokoroEngine, performance_core_count
+from .speech import KokoroEngine
 
 
 ROOT = Path(os.environ.get("EPUB_TO_M4B_HOME", Path(__file__).resolve().parents[2])).expanduser().resolve()
 BUNDLED_MODELS = os.environ.get("EPUB_TO_M4B_MODELS")
 MODELS_DIR = Path(BUNDLED_MODELS).resolve() if BUNDLED_MODELS else ROOT / "models"
-MODEL_URLS = {
-    "kokoro-v1.0.onnx": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.onnx",
-    "voices-v1.0.bin": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin",
-}
-MINIMUM_SIZES = {"kokoro-v1.0.onnx": 100_000_000, "voices-v1.0.bin": 10_000_000}
-# Full-precision Kokoro v1.0 weights converted for MLX (GPU), pinned to one revision.
+# Full-precision Kokoro v1.0 weights converted for MLX, pinned to one revision, plus
+# the voice styles. One copy serves both the GPU and the CPU fallback.
 MLX_REVISION = "a71e4d38b236d968966a2002c4c895dbd12b1c3c"
-MLX_URLS = {
-    "kokoro-v1_0-mlx.safetensors": f"https://huggingface.co/mlx-community/Kokoro-82M-bf16/resolve/{MLX_REVISION}/kokoro-v1_0.safetensors",
-    "kokoro-v1_0-mlx-config.json": f"https://huggingface.co/mlx-community/Kokoro-82M-bf16/resolve/{MLX_REVISION}/config.json",
+WEIGHTS_FILE = "kokoro-v1_0-mlx.safetensors"
+CONFIG_FILE = "kokoro-v1_0-mlx-config.json"
+VOICES_FILE = "voices-v1.0.bin"
+MODEL_URLS = {
+    WEIGHTS_FILE: f"https://huggingface.co/mlx-community/Kokoro-82M-bf16/resolve/{MLX_REVISION}/kokoro-v1_0.safetensors",
+    CONFIG_FILE: f"https://huggingface.co/mlx-community/Kokoro-82M-bf16/resolve/{MLX_REVISION}/config.json",
+    VOICES_FILE: "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin",
 }
-MLX_MINIMUM_SIZES = {"kokoro-v1_0-mlx.safetensors": 100_000_000, "kokoro-v1_0-mlx-config.json": 1_000}
+MINIMUM_SIZES = {WEIGHTS_FILE: 100_000_000, CONFIG_FILE: 1_000, VOICES_FILE: 10_000_000}
+# Recovery-job identity of the Kokoro v1.0 FP32 weights. It is the SHA-256 of the
+# kokoro-v1.0.onnx export that earlier builds spoke with; the MLX weights are the
+# same model, so jobs interrupted under those builds still resume. The shipped
+# weights themselves are checked against verified-models.json at every load.
+MODEL_IDENTITY_SHA256 = "beb0d1848dee9a49da392cc3df26958d46cfa35d321edf434f52949153f0df3a"
 MODEL_MANIFEST = ROOT / "models" / "verified-models.json"
 SUPPORTED_VOICES = (
     "af_heart", "af_sarah", "am_adam", "am_michael",
@@ -129,27 +134,7 @@ def accelerator_preference() -> str:
     return value if value in {"auto", "gpu", "cpu"} else "auto"
 
 
-def _mlx_records(reporter: Reporter, bundled_record: dict | None) -> dict[str, dict] | None:
-    """Verify the MLX weights; None when they are unavailable."""
-    records: dict[str, dict] = {}
-    for name, url in MLX_URLS.items():
-        destination = MODELS_DIR / name
-        if not destination.exists():
-            if BUNDLED_MODELS:
-                return None
-            reporter.emit("progress", phase="model_download", file=name, current=0, total=None, message=f"Downloading {name}…")
-            _download_one(name, url, reporter)
-        size = destination.stat().st_size
-        if size < MLX_MINIMUM_SIZES[name]:
-            raise RuntimeError(f"Model file {name} failed its size check ({size:,} bytes).")
-        records[name] = {"url": url, "bytes": size, "sha256": sha256_file(destination)}
-        expected = (bundled_record or {}).get("files", {}).get(name)
-        if BUNDLED_MODELS and (not expected or expected["sha256"] != records[name]["sha256"]):
-            raise RuntimeError(f"Bundled model {name} failed its checksum. Reinstall BookVoiced.")
-    return records
-
-
-def _check_engine(engine) -> set[str]:
+def _check_engine(engine: KokoroEngine) -> set[str]:
     available = set(engine.voices())
     missing = [voice for voice in SUPPORTED_VOICES if voice not in available]
     if missing:
@@ -160,35 +145,23 @@ def _check_engine(engine) -> set[str]:
     return available
 
 
-def _gpu_engine(reporter: Reporter, bundled_record: dict | None, preference: str):
-    """Return (engine, records, voices) for the GPU, or None to use the CPU."""
+def _load_engine(reporter: Reporter, device: str) -> tuple[KokoroEngine, set[str]]:
+    def fell_back() -> None:
+        reporter.emit("progress", phase="synthesis", message="The GPU stopped responding; continuing on the CPU.")
+
+    engine = KokoroEngine(MODELS_DIR / WEIGHTS_FILE, MODELS_DIR / CONFIG_FILE, MODELS_DIR / VOICES_FILE,
+                          device=device, on_fallback=fell_back if device == "gpu" else None)
     try:
-        records = _mlx_records(reporter, bundled_record)
-        if records is None:
-            raise RuntimeError("the GPU model files are not installed")
-        reporter.emit("progress", phase="model_verify", message="Loading the voice model on the GPU…")
-
-        def fell_back() -> None:
-            reporter.emit("progress", phase="synthesis", message="The GPU stopped responding; continuing on the CPU.")
-
-        engine = MlxKokoroEngine(MODELS_DIR / "kokoro-v1_0-mlx.safetensors", MODELS_DIR / "kokoro-v1_0-mlx-config.json",
-                                 MODELS_DIR / "voices-v1.0.bin", MODELS_DIR / "kokoro-v1.0.onnx", on_fallback=fell_back)
-        try:
-            available = _check_engine(engine)
-            if engine.active_backend != engine.backend:
-                raise RuntimeError("the GPU test sample failed")
-        except BaseException:
-            engine.close()
-            raise
-        return engine, records, available
-    except Exception as error:
-        if preference == "gpu":
-            raise RuntimeError(f"GPU narration is unavailable: {error}") from error
-        reporter.emit("progress", phase="model_verify", message=f"GPU narration is unavailable ({error}); using the CPU.")
-        return None
+        available = _check_engine(engine)
+        if engine.active_backend != f"mlx-{device}":
+            raise RuntimeError(f"the {device.upper()} test sample failed")
+    except BaseException:
+        engine.close()
+        raise
+    return engine, available
 
 
-def ensure_models(reporter: Reporter, *, parallel: bool = False, accelerated: bool = True) -> tuple[KokoroEngine | MlxKokoroEngine, dict]:
+def ensure_models(reporter: Reporter) -> tuple[KokoroEngine, dict]:
     if not BUNDLED_MODELS:
         MODELS_DIR.mkdir(parents=True, exist_ok=True)
     bundled_record = json.loads((MODELS_DIR / "verified-models.json").read_text()) if BUNDLED_MODELS else None
@@ -206,57 +179,40 @@ def ensure_models(reporter: Reporter, *, parallel: bool = False, accelerated: bo
                 destination.unlink(missing_ok=True)
             raise RuntimeError(f"Model file {name} failed its size check ({size:,} bytes); run models download again.")
         records[name] = {"url": url, "bytes": size, "sha256": sha256_file(destination)}
-        if bundled_record and records[name]["sha256"] != bundled_record["files"][name]["sha256"]:
+        expected = (bundled_record or {}).get("files", {}).get(name)
+        if BUNDLED_MODELS and (not expected or records[name]["sha256"] != expected["sha256"]):
             raise RuntimeError(f"Bundled model {name} failed its checksum. Reinstall BookVoiced.")
 
-    preference = accelerator_preference() if accelerated else "cpu"
-    gpu = _gpu_engine(reporter, bundled_record, preference) if preference != "cpu" else None
-    if gpu is not None:
-        engine, mlx_records, available = gpu
-        records.update(mlx_records)
-        return engine, _record_manifest(records, available, engine)
+    preference = accelerator_preference()
+    if preference != "cpu":
+        reporter.emit("progress", phase="model_verify", message="Loading the voice model on the GPU…")
+        try:
+            engine, available = _load_engine(reporter, "gpu")
+            return engine, _record_manifest(records, available, engine)
+        except Exception as error:
+            if preference == "gpu":
+                raise RuntimeError(f"GPU narration is unavailable: {error}") from error
+            reporter.emit("progress", phase="model_verify", message=f"GPU narration is unavailable ({error}); using the CPU.")
 
-    reporter.emit("progress", phase="model_verify", message="Loading the ONNX model and checking the voice data…")
+    reporter.emit("progress", phase="model_verify", message="Loading the voice model on the CPU…")
     try:
-        if parallel:
-            engine = KokoroEngine(
-                MODELS_DIR / "kokoro-v1.0.onnx",
-                MODELS_DIR / "voices-v1.0.bin",
-                intra_op_threads=2,
-                inter_op_threads=1,
-                allow_spinning=False,
-            )
-        else:
-            engine = KokoroEngine(
-                MODELS_DIR / "kokoro-v1.0.onnx",
-                MODELS_DIR / "voices-v1.0.bin",
-                intra_op_threads=performance_core_count(),
-                inter_op_threads=1,
-                allow_spinning=True,
-            )
-        available = _check_engine(engine)
+        engine, available = _load_engine(reporter, "cpu")
     except Exception as error:
         raise RuntimeError(f"Model verification failed: {error}") from error
     return engine, _record_manifest(records, available, engine)
 
 
-def _record_manifest(records: dict[str, dict], available: set[str], engine) -> dict:
-    if not BUNDLED_MODELS:
-        # Keep any known MLX records when this run used the CPU only.
-        previous = installed_model_manifest() or {}
-        for name in MLX_URLS:
-            if name not in records and name in previous.get("files", {}):
-                records[name] = previous["files"][name]
+def _record_manifest(records: dict[str, dict], available: set[str], engine: KokoroEngine) -> dict:
     manifest = {
-        "model": "Kokoro ONNX kokoro-v1.0.onnx (full precision FP32)",
-        "voices": "voices-v1.0.bin",
+        "model": "Kokoro v1.0 full precision (FP32) for Apple MLX, kokoro-v1_0-mlx.safetensors",
+        "voices": VOICES_FILE,
         "verified_at": datetime.now(timezone.utc).isoformat(),
-        "verification": "Downloaded size and SHA-256 recorded; ONNX runtime load, voice inventory, and test synthesis passed.",
+        "verification": "Downloaded size and SHA-256 recorded; MLX load, voice inventory, and test synthesis passed.",
         "files": records,
         "voices_available": sorted(available),
     }
     _write_json_atomic(MODEL_MANIFEST, manifest)
-    return {**manifest, "backend": engine.backend}
+    return {**manifest, "backend": engine.backend, "model_identity_sha256": MODEL_IDENTITY_SHA256}
 
 
 def installed_model_manifest() -> dict | None:

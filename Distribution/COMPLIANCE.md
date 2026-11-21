@@ -45,10 +45,9 @@ NATIVE-SOURCES.json record URLs and digests. Source archives remain local/ignore
 Python full-archive metadata is recovered only after digest verification and a
 byte-for-byte libpython match to the prepared install-only runtime. Native-source
 collection follows its static-library metadata and the actual frozen file set.
-ONNX Runtime's pinned CPU/CoreML build inputs are collected with its deps.txt
-hashes; GPU, Windows, web, test and tool-only inputs are recorded as excluded.
-Retained ThirdPartyNotices.txt also covers upstream wheel components. This records
-source/build provenance without claiming byte-identical upstream wheel builds.
+This records source/build provenance without claiming byte-identical upstream
+wheel builds. ONNX Runtime and kokoro-onnx are no longer shipped (removed 21
+November 2026); their collected inputs are not needed.
 
 The existing frozen engine's converter modules, integration entry point and
 sandbox adapter are compared as Python code objects with their current preferred
@@ -80,21 +79,25 @@ the bundled notice. Large source archives are separate release assets.
 
 ## Kokoro attribution
 
-Model: kokoro-v1.0.onnx; voices: voices-v1.0.bin from thewh1teagle/kokoro-onnx,
-model-files-v1.1. The app's verified-models.json records exact URLs and SHA-256s.
-The file contains 54 voice entries; the app exposes 28 English voices. Licence:
-Apache-2.0 for the model, MIT for the ONNX wrapper. Retain the Apache licence and
-upstream model card/voice description collected under Notices/Sources.
+Voices: voices-v1.0.bin from thewh1teagle/kokoro-onnx, model-files-v1.1. The
+app's verified-models.json records exact URLs and SHA-256s. The file contains 54
+voice entries; the app exposes 28 English voices. Licence: Apache-2.0. Retain the
+Apache licence and upstream model card/voice description collected under
+Notices/Sources.
 
-GPU narration (since 21 November 2026) uses the same Kokoro v1.0 weights in full
-precision, converted for Apple MLX: kokoro-v1_0.safetensors and config.json from
+Narration (GPU, and CPU as fallback, since 21 November 2026) uses the Kokoro v1.0
+weights in full precision, converted for Apple MLX: kokoro-v1_0.safetensors and config.json from
 mlx-community/Kokoro-82M-bf16 at revision a71e4d38b236d968966a2002c4c895dbd12b1c3c
 (all 548 tensors are float32 despite the repository name), shipped as
 kokoro-v1_0-mlx.safetensors and kokoro-v1_0-mlx-config.json with SHA-256s in
 verified-models.json. Same Apache-2.0 model licence. MLX and mlx-metal 0.32.4 are
 MIT (Apple). The Kokoro model code in Engine/src/epub_to_m4b/mlx_kokoro/ is adapted
 from mlx-audio 0.6.7 (MIT, Copyright (c) 2024 Prince Canuma); its licence is kept
-beside the code and as Notices/mlx-audio-Kokoro-LICENSE.txt.
+beside the code and as Notices/mlx-audio-Kokoro-LICENSE.txt. The phonemizer
+wrapper (Engine/src/epub_to_m4b/kokoro_text.py) and edge trim (trim.py, itself from
+librosa, ISC) are adapted from kokoro-onnx 0.6.1 (MIT, Copyright (c) 2025
+github.com/thewh1teagle); that licence is kept as Engine/src/epub_to_m4b/KOKORO-ONNX-LICENSE
+and Notices/kokoro-onnx-LICENSE.txt. The earlier ONNX model is no longer shipped.
 
 The upstream model card credits Koniwa (tnc, CC BY 3.0, less than one hour) and
 SIWIS (CC BY 4.0, less than eleven hours) as training data. Preserve its attribution

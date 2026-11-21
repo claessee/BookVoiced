@@ -1,0 +1,57 @@
+{
+  "source": "kokoro-onnx 0.6.1 Tokenizer.phonemize with phonemizer 3.4.0 and eSpeak NG from espeakng-loader 0.2.4, recorded 2026-11-21 before ONNX was removed",
+  "phonemes": {
+    "en-us": [
+      {
+        "text": "At dawn, the harbor bell rang three times across the water; every vessel in the outer basin answered with a slow lantern signal. Captain Mercer checked the tide table, folded the damp chart into his coat pocket, and stepped onto the stone quay before the mist cleared.",
+        "phonemes": "æt dˈɔːn, ðə hˈɑːɹbɚ bˈɛl ɹˈæŋ θɹˈiː tˈaɪmz əkɹˌɑːs ðə wˈɔːɾɚ; ˈɛvɹi vˈɛsəl ɪnðɪ ˈaʊɾɚ bˈeɪsən ˈænsɚd wɪð ɐ slˈoʊ lˈæntɚn sˈɪɡnəl. kˈæptɪn mˈɜːsɚ tʃˈɛkt ðə tˈaɪd tˈeɪbəl, fˈoʊldᵻd ðə dˈæmp tʃˈɑːɹt ˌɪntʊ hɪz kˈoʊt pˈɑːkɪt, ænd stˈɛpt ˌɑːntʊ ðə stˈoʊn kˈiː bᵻfˌɔːɹ ðə mˈɪst klˈɪɹd."
+      },
+      {
+        "text": "\"We have forty minutes before the current turns,\" he told the helmsman, pointing toward the northern channel where two buoys bobbed in the swell. The crew stowed the coiled lines, trimmed the lantern wicks, and waited for the lock gates to swing open.",
+        "phonemes": "\"wiː hæv fˈɔːɹɾi mˈɪnɪts bᵻfˌɔːɹ ðə kˈɜːɹənt tˈɜːnz,\" hiː tˈoʊld ðə hˈɛlmzmən, pˈɔɪntɪŋ təwˈɔːɹd ðə nˈɔːɹðɚn tʃˈænəl wˌɛɹ tˈuː bˈɔɪz bˈɑːbd ɪnðə swˈɛl. ðə kɹˈuː stˈoʊd ðə kˈɔɪld lˈaɪnz, tɹˈɪmd ðə lˈæntɚn wˈɪks, ænd wˈeɪɾᵻd fɚðə lˈɑːk ɡˈeɪts tə swˈɪŋ ˈoʊpən."
+      },
+      {
+        "text": "Further inland, the railway platform was quiet save for the steady hiss of a waiting engine and the tap of telegraph keys inside the brick office. Three trunks, a brass barometer, and a cedar case of maps sat beside the ticket window under the warm yellow lamp.",
+        "phonemes": "fˈɜːðɚɹ ˈɪnlənd, ðə ɹˈeɪlweɪ plˈætfɔːɹm wʌz kwˈaɪət sˈeɪv fɚðə stˈɛdi hˈɪs əvə wˈeɪɾɪŋ ˈɛndʒɪn ænd ðə tˈæp ʌv tˈɛlᵻɡɹˌæf kˈiːz ɪnsˈaɪd ðə bɹˈɪk ˈɑːfɪs. θɹˈiː tɹˈʌŋks, ɐ bɹˈæs bɚɹˈɑːmɪɾɚ, ænd ɐ sˈiːdɚ kˈeɪs ʌv mˈæps sˈæt bᵻsˌaɪd ðə tˈɪkɪt wˈɪndoʊ ˌʌndɚ ðə wˈɔːɹm jˈɛloʊ lˈæmp."
+      },
+      {
+        "text": "By noon the sun broke cleanly through the high clouds, turning the slate roofs silver and drying the cobblestones along Market Street. Shopkeepers propped open their oak doors, counted the morning loaves, and watched the post cart rattle up the hill toward the square.",
+        "phonemes": "baɪ nˈuːn ðə sˈʌn bɹˈoʊk klˈiːnli θɹuː ðə hˈaɪ klˈaʊdz, tˈɜːnɪŋ ðə slˈeɪt ɹˈuːfs sˈɪlvɚ ænd dɹˈaɪɪŋ ðə kˈɑːbəlstˌoʊnz ɐlˈɔŋ mˈɑːɹkɪt stɹˈiːt. ʃˈɑːpkiːpɚz pɹˈɑːpt ˈoʊpən ðɛɹ ˈoʊk dˈɔːɹz, kˈaʊntᵻd ðə mˈɔːɹnɪŋ lˈoʊvz, ænd wˈɑːtʃt ðə pˈoʊst kˈɑːɹt ɹˈæɾəl ˌʌp ðə hˈɪl təwˈɔːɹd ðə skwˈɛɹ."
+      },
+      {
+        "text": "Dr. Smith paid $42.50 on 3/14/2025 — then said: “Isn’t it odd?”",
+        "phonemes": "dˈɑːktɚ. smˈɪθ pˈeɪd dˈɑːlɚ fˈɔːɹɾi tˈuː pɔɪnt fˈaɪv zˈiəɹoʊ ˌɔn θɹˈiː slˈæʃ fˈɔːɹtiːn slˈæʃ tˈuː θˈaʊzənd twˈɛnti fˈaɪv — ðˈɛn sˈɛd: “ˌɪzənt ɪɾ ˈɑːd?”"
+      },
+      {
+        "text": "The 19th-century café’s naïve façade, circa 1890s; e.g. 7 a.m. to 11 p.m.",
+        "phonemes": "ðə nˈaɪntiːnθsˈɛntʃɚɹi kæfˈeɪz naɪˈiːv fəsˈɑːd, sˈɜːkə wˈʌn θˈaʊzənd ˈeɪthˈʌndɹɪd nˈaɪnti z; ˈiː.dʒˈiː. sˈɛvən ˈeɪ.ˈɛm. tʊ ɪlˈɛvən pˈiː.ˈɛm."
+      }
+    ],
+    "en-gb": [
+      {
+        "text": "At dawn, the harbor bell rang three times across the water; every vessel in the outer basin answered with a slow lantern signal. Captain Mercer checked the tide table, folded the damp chart into his coat pocket, and stepped onto the stone quay before the mist cleared.",
+        "phonemes": "at dˈɔːn, ðə hˈɑːbə bˈɛl ɹˈaŋ θɹˈiː tˈaɪmz əkɹˌɒs ðə wˈɔːtə; ˈɛvɹɪ vˈɛsəl ɪnðɪ ˈaʊtə bˈeɪsən ˈansəd wɪð ɐ slˈəʊ lˈantən sˈɪɡnəl. kˈaptɪn mˈɜːsə tʃˈɛkt ðə tˈaɪd tˈeɪbəl, fˈəʊldɪd ðə dˈamp tʃˈɑːt ˌɪntʊ hɪz kˈəʊt pˈɒkɪt, and stˈɛpt ˌɒntʊ ðə stˈəʊn kˈiː bɪfˌɔː ðə mˈɪst klˈiəd."
+      },
+      {
+        "text": "\"We have forty minutes before the current turns,\" he told the helmsman, pointing toward the northern channel where two buoys bobbed in the swell. The crew stowed the coiled lines, trimmed the lantern wicks, and waited for the lock gates to swing open.",
+        "phonemes": "\"wiː hav fˈɔːti mˈɪnɪts bɪfˌɔː ðə kˈʌɹənt tˈɜːnz,\" hiː tˈəʊld ðə hˈɛlmzmən, pˈɔɪntɪŋ təwˈɔːd ðə nˈɔːðən tʃˈanəl wˌeə tˈuː bˈɔɪz bˈɒbd ɪnðə swˈɛl. ðə kɹˈuː stˈəʊd ðə kˈɔɪld lˈaɪnz, tɹˈɪmd ðə lˈantən wˈɪks, and wˈeɪtɪd fəðə lˈɒk ɡˈeɪts tə swˈɪŋ ˈəʊpən."
+      },
+      {
+        "text": "Further inland, the railway platform was quiet save for the steady hiss of a waiting engine and the tap of telegraph keys inside the brick office. Three trunks, a brass barometer, and a cedar case of maps sat beside the ticket window under the warm yellow lamp.",
+        "phonemes": "fˈɜːðəɹ ˈɪnlənd, ðə ɹˈeɪlweɪ plˈatfɔːm wɒz kwˈaɪət sˈeɪv fəðə stˈɛdi hˈɪs əvə wˈeɪtɪŋ ˈɛndʒɪn and ðə tˈap ɒv tˈɛlɪɡɹˌaf kˈiːz ɪnsˈaɪd ðə bɹˈɪk ˈɒfɪs. θɹˈiː tɹˈʌŋks, ɐ bɹˈas bəɹˈɒmɪtə, and ɐ sˈiːdə kˈeɪs ɒv mˈaps sˈat bɪsˌaɪd ðə tˈɪkɪt wˈɪndəʊ ˌʌndə ðə wˈɔːm jˈɛləʊ lˈamp."
+      },
+      {
+        "text": "By noon the sun broke cleanly through the high clouds, turning the slate roofs silver and drying the cobblestones along Market Street. Shopkeepers propped open their oak doors, counted the morning loaves, and watched the post cart rattle up the hill toward the square.",
+        "phonemes": "baɪ nˈuːn ðə sˈʌn bɹˈəʊk klˈiːnli θɹuː ðə hˈaɪ klˈaʊdz, tˈɜːnɪŋ ðə slˈeɪt ɹˈuːfs sˈɪlvə and dɹˈaɪɪŋ ðə kˈɒbəlstˌəʊnz ɐlˈɒŋ mˈɑːkɪt stɹˈiːt. ʃˈɒpkiːpəz pɹˈɒpt ˈəʊpən ðeəɹ ˈəʊk dˈɔːz, kˈaʊntɪd ðə mˈɔːnɪŋ lˈəʊvz, and wˈɒtʃt ðə pˈəʊst kˈɑːt ɹˈatəl ˌʌp ðə hˈɪl təwˈɔːd ðə skwˈeə."
+      },
+      {
+        "text": "Dr. Smith paid $42.50 on 3/14/2025 — then said: “Isn’t it odd?”",
+        "phonemes": "dˈɒktə. smˈɪθ pˈeɪd dˈɒlə fˈɔːti tˈuː pɔɪnt fˈaɪv zˈiəɹəʊ ˌɒn θɹˈiː slˈaʃ fˈɔːtiːn slˈaʃ tˈuː θˈaʊzənd ən twˈɛnti fˈaɪv — ðˈɛn sˈɛd: “ˌɪzənt ɪt ˈɒd?”"
+      },
+      {
+        "text": "The 19th-century café’s naïve façade, circa 1890s; e.g. 7 a.m. to 11 p.m.",
+        "phonemes": "ðə nˈaɪntiːnθsˈɛntʃəɹi kafˈeɪz naɪˈiːv fəsˈɑːd, sˈɜːkə wˈɒn θˈaʊzənd ˈeɪthˈʌndɹɪdən nˈaɪnti z; ˈiː.dʒˈiː. sˈɛvən ˈeɪ.ˈɛm. tʊ ɪlˈɛvən pˈiː.ˈɛm."
+      }
+    ]
+  }
+}

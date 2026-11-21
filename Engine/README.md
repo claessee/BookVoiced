@@ -7,31 +7,42 @@ BookVoiced folder is needed to build the app.
 
 ## Speech backends
 
-- **GPU (default): Apple MLX** — `MlxKokoroEngine` in `speech.py`, model code in
-  `src/epub_to_m4b/mlx_kokoro/` (adapted from mlx-audio 0.6.7, MIT). Full-precision
-  Kokoro v1.0 weights on the Metal GPU, about 24× real time on an M4 Pro while using
-  under one CPU core. Two pipeline workers overlap GPU work with saving chunks.
-- **CPU (fallback): ONNX Runtime** — `KokoroEngine`, chunks in parallel across the
-  performance cores (about 11–13× real time on an M4 Pro).
+One copy of the full-precision Kokoro v1.0 weights, run by Apple MLX —
+`KokoroEngine` in `speech.py`, model code in `src/epub_to_m4b/mlx_kokoro/`
+(adapted from mlx-audio 0.6.7, MIT):
 
-Both backends speak the same eSpeak phonemes with the same voice styles and edge
-trimming, and both use the job identity `kokoro-v1.0-fp32`, so an interrupted job
-resumes on either one. `ensure_models` loads the GPU engine and speaks a test
-sentence; if anything fails it uses the CPU. If the GPU fails mid-book, the failing
-chunk and the rest are spoken on the CPU and one progress notice is emitted. Each
-manifest records `engine`, and each chunk records the backend that spoke it.
-`EPUB_TO_M4B_ACCELERATOR=cpu` or `=gpu` forces a backend (`gpu` fails rather than
-falling back). Known difference: GPU audio is about 1.4 dB quieter than ONNX audio
-(constant across chunks; from the two exports' waveform reconstruction).
+- **GPU (default):** the Metal GPU, about 24–33× real time on an M4 Pro while using
+  under one CPU core.
+- **CPU (fallback):** the same model and weights on MLX's CPU device, about 5–6×
+  real time on an M4 Pro. MLX's own CPU convolutions are about 100× slower than
+  BLAS for Kokoro's vocoder, so `mlx_kokoro/convolution.py` computes them as matrix
+  multiplies on the CPU (equal to MLX's results to float32 rounding).
+
+All MLX work runs on one owner thread; two pipeline workers overlap it with saving
+chunks. Phonemes come from `kokoro_text.py` (eSpeak NG through phonemizer) and each
+chunk gets the same edge trim (`trim.py`); both are adapted from kokoro-onnx 0.6.1
+(MIT, see `src/epub_to_m4b/KOKORO-ONNX-LICENSE`), so phonemes are identical to the
+earlier ONNX engine's (`tests/phonemes-reference.json` records them).
+
+`ensure_models` loads the GPU engine and speaks a test sentence; if anything fails
+it loads the CPU engine. If the GPU fails mid-book, the failing chunk and the rest
+are spoken on the CPU and one progress notice is emitted; MLX's default device is
+process-wide, so the switch lasts for the process. Each manifest records `engine`
+(`mlx-gpu` or `mlx-cpu`) and each chunk the backend that spoke it.
+`EPUB_TO_M4B_ACCELERATOR=cpu` or `=gpu` forces a device (`gpu` fails rather than
+falling back). Jobs keep the identity `kokoro-v1.0-fp32` with the original model
+hash (`MODEL_IDENTITY_SHA256` in `models.py`), so jobs interrupted under earlier
+ONNX builds resume. GPU and CPU audio match in duration and loudness.
 
 ## Layout
 
 - `src/epub_to_m4b/`: the engine package (`cli.py` is the helper's command line).
-- `tests/`: fixture generator, interrupt/resume check (`verify_resume.py`), parallel
-  and cancellation suite (`verify_parallel.py`) and GPU checks (`verify_gpu.py`).
+- `tests/`: fixture generator, interrupt/resume check (`verify_resume.py`), parallel,
+  cancellation, phoneme-reference and GPU/CPU benchmark suite (`verify_parallel.py`)
+  and GPU/CPU parity, fallback and convolution checks (`verify_gpu.py`).
 - `models/`: model files, too large for Git, local and git-ignored:
-  `kokoro-v1.0.onnx` (325,505,369 bytes), `voices-v1.0.bin` (28,214,398 bytes),
-  `kokoro-v1_0-mlx.safetensors` (327,115,152 bytes) and `kokoro-v1_0-mlx-config.json`.
+  `kokoro-v1_0-mlx.safetensors` (327,115,152 bytes), `kokoro-v1_0-mlx-config.json`
+  and `voices-v1.0.bin` (28,214,398 bytes).
   `verified-models.json` is tracked and records their download URLs, sizes and
   SHA-256; the build copies all of them into the app.
 - `pyproject.toml`, `requirements.lock`: pinned Python dependencies.
@@ -59,4 +70,6 @@ EPUB_TO_M4B_ACCELERATOR=cpu PYTHONPATH=Engine/src build/portable/python/bin/pyth
 
 Licence: AGPL-3.0-or-later, as for the rest of BookVoiced (see `../LICENSE`).
 Third-party components keep their own licences: model weights Apache-2.0; MLX and
-the adapted mlx-audio code MIT (see `src/epub_to_m4b/mlx_kokoro/LICENSE`).
+the adapted mlx-audio code MIT (see `src/epub_to_m4b/mlx_kokoro/LICENSE`); the adapted
+kokoro-onnx code MIT (see `src/epub_to_m4b/KOKORO-ONNX-LICENSE`), with `trim.py` from
+librosa (ISC, in the file).

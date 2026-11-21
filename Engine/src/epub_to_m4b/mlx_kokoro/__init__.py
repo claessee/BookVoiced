@@ -1,7 +1,7 @@
-"""Kokoro-82M on Apple's MLX (Metal GPU), trimmed from mlx-audio 0.6.7 (MIT).
+"""Kokoro-82M on Apple's MLX, trimmed from mlx-audio 0.6.7 (MIT).
 
-BookVoiced feeds this model the same eSpeak phonemes and voice styles it gives
-the ONNX engine; only the speech computation runs on the GPU.
+BookVoiced feeds this model eSpeak phonemes and Kokoro voice styles. It runs on
+the Metal GPU, or on the CPU as the fallback.
 """
 from __future__ import annotations
 

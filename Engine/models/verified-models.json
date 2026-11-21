@@ -1,19 +1,9 @@
 {
-  "model": "Kokoro ONNX kokoro-v1.0.onnx (full precision FP32)",
+  "model": "Kokoro v1.0 full precision (FP32) for Apple MLX, kokoro-v1_0-mlx.safetensors",
   "voices": "voices-v1.0.bin",
-  "verified_at": "2026-11-21T17:12:17.729991+00:00",
-  "verification": "Downloaded size and SHA-256 recorded; ONNX runtime load, voice inventory, and test synthesis passed.",
+  "verified_at": "2026-11-21T20:23:13.959823+00:00",
+  "verification": "Downloaded size and SHA-256 recorded; MLX load, voice inventory, and test synthesis passed.",
   "files": {
-    "kokoro-v1.0.onnx": {
-      "url": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.onnx",
-      "bytes": 325505369,
-      "sha256": "beb0d1848dee9a49da392cc3df26958d46cfa35d321edf434f52949153f0df3a"
-    },
-    "voices-v1.0.bin": {
-      "url": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin",
-      "bytes": 28214398,
-      "sha256": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"
-    },
     "kokoro-v1_0-mlx.safetensors": {
       "url": "https://huggingface.co/mlx-community/Kokoro-82M-bf16/resolve/a71e4d38b236d968966a2002c4c895dbd12b1c3c/kokoro-v1_0.safetensors",
       "bytes": 327115152,
@@ -23,6 +13,11 @@
       "url": "https://huggingface.co/mlx-community/Kokoro-82M-bf16/resolve/a71e4d38b236d968966a2002c4c895dbd12b1c3c/config.json",
       "bytes": 2351,
       "sha256": "5abb01e2403b072bf03d04fde160443e209d7a0dad49a423be15196b9b43c17f"
+    },
+    "voices-v1.0.bin": {
+      "url": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin",
+      "bytes": 28214398,
+      "sha256": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"
     }
   },
   "voices_available": [

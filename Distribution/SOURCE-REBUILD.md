@@ -34,7 +34,7 @@ Reapply these local changes to the supplied upstream source when rebuilding.
 
 The model manifest `verified-models.json` records download URLs and SHA-256 hashes
 and is included in the source assets. Place those exact files in
-`Engine/models/` (the ONNX model, the voices and the two MLX files). Model weights keep Apache-2.0; their attribution
+`Engine/models/` (the voices and the two MLX files). Model weights keep Apache-2.0; their attribution
 is retained with the dependency sources. Models are not original application code.
 
 ## LGPL: libiconv inside the lxml extension
@@ -97,7 +97,6 @@ modified copy. Do not disable Gatekeeper to claim original-release acceptance.
 
 `UPSTREAM-SOURCES.json` and `NATIVE-SOURCES.json` record URLs and hashes. Python's
 full archive is pinned and its libpython matched to the install-only runtime.
-ONNX Runtime's CPU/CoreML dependency archives use its exact `cmake/deps.txt`
-digests; excluded GPU/Windows/web/test inputs are recorded. Permissive components
+Permissive components
 retain their notices; their collection does not assert bit-for-bit reproduction.
 Keep the matching source assets downloadable free beside every released DMG.

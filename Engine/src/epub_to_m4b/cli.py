@@ -145,7 +145,7 @@ def _command_models(args) -> int:
     reporter = Reporter(args.json_progress)
     engine, record = ensure_models(reporter)
     if not args.json_progress:
-        model = record["files"]["kokoro-v1.0.onnx"]
+        model = record["files"]["kokoro-v1_0-mlx.safetensors"]
         voices = record["files"]["voices-v1.0.bin"]
         print(f"Verified {engine.version} full-precision model ({model['bytes']:,} bytes, SHA-256 {model['sha256']})")
         print(f"Verified voice data ({voices['bytes']:,} bytes, SHA-256 {voices['sha256']})")

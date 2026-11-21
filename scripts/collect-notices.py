@@ -45,13 +45,15 @@ shutil.copyfile(project / 'build/portable/GPL-3.0.txt', output / 'eSpeak-GPL-3.0
 shutil.copyfile(project / 'build/portable/Kokoro-LICENSE.txt', output / 'Kokoro-LICENSE.txt')
 # Kokoro's GPU model code is adapted from mlx-audio (MIT) and ships inside the engine.
 shutil.copyfile(project / 'Engine/src/epub_to_m4b/mlx_kokoro/LICENSE', output / 'mlx-audio-Kokoro-LICENSE.txt')
+# The phonemizer wrapper and edge trim are adapted from kokoro-onnx (MIT) and ship inside the engine.
+shutil.copyfile(project / 'Engine/src/epub_to_m4b/KOKORO-ONNX-LICENSE', output / 'kokoro-onnx-LICENSE.txt')
 shutil.copyfile(project / 'build/portable/ffmpeg-8.0.1/COPYING.LGPLv2.1', output / 'FFmpeg-LGPL-2.1.txt')
 shutil.copyfile(project / 'scripts/prepare-portable.sh', output / 'Sources/build-ffmpeg.sh')
 shutil.copyfile(project / 'build/portable/python/lib/python3.12/LICENSE.txt', output / 'Python-LICENSE.txt')
 shutil.copyfile(project / 'scripts/build-native-libraries.sh', output / 'Sources/build-native-libraries.sh')
 # Readable Python dependency source, separate from the executable's bytecode.
 with tarfile.open(output / 'Sources/python-speech-source.tar.gz', 'w:gz') as archive:
-    for name in ('ebooklib', 'phonemizer', 'kokoro_onnx', 'espeakng_loader'):
+    for name in ('ebooklib', 'phonemizer', 'espeakng_loader'):
         distribution = metadata.distribution(name.replace('_', '-'))
         directory = Path(distribution.locate_file(name))
         if not directory.is_dir():

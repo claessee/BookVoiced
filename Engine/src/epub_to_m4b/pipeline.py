@@ -95,7 +95,7 @@ def make_preview(book: Book, chapter_number: int, voice: str, speed: float, outp
         "text": preview_text,
         "character_count": len(preview_text),
         "duration_seconds": len(samples) / rate,
-        "model_sha256": model_record["files"]["kokoro-v1.0.onnx"]["sha256"],
+        "model_sha256": model_record["files"]["kokoro-v1_0-mlx.safetensors"]["sha256"],
     }
     reporter.emit("preview_ready", **result)
     return result
@@ -118,7 +118,7 @@ def _identity(book: Book, engine: KokoroEngine, model_record: dict, voice: str, 
         "application_version": __version__,
         "epub_sha256": book.sha256,
         "model_name": engine.version,
-        "model_sha256": model_record["files"]["kokoro-v1.0.onnx"]["sha256"],
+        "model_sha256": model_record["model_identity_sha256"],
         "voices_sha256": model_record["files"]["voices-v1.0.bin"]["sha256"],
         "voice": voice,
         "speed": float(speed),
@@ -157,9 +157,9 @@ def convert_book(
     perf_cores = performance_core_count()
     requested_workers = perf_cores if max_workers is None else max(1, max_workers)
     use_parallel = requested_workers > 1 and (len(book.chapters) > 1 or book.character_count > 800)
-    engine, model_record = ensure_models(reporter, parallel=use_parallel)
+    engine, model_record = ensure_models(reporter)
     if max_workers is None:
-        # The GPU engine overlaps one chunk on the GPU with saving the previous one.
+        # The engine computes one chunk while another worker saves the previous one.
         requested_workers = max(1, getattr(engine, "preferred_workers", requested_workers))
     _voice_check(engine, voice)
     planned: list[tuple[Chapter, int, PlannedChunk]] = []
@@ -211,7 +211,7 @@ def convert_book(
         manifest["updated_at"] = _now()
         manifest["error"] = None
     manifest["unspoken_visible_text"] = unspoken
-    manifest["engine"] = model_record.get("backend", getattr(engine, "backend", "onnx-cpu"))
+    manifest["engine"] = model_record.get("backend", engine.backend)
     _atomic_json(manifest_path, manifest)
 
     total = len(planned)

@@ -18,17 +18,32 @@ moved aside, the frozen engine was rebuilt and matched `Engine/src`, the
 Debug test suite passed (28 tests, 1 expected skip) and the engine resume check
 passed. Model weights stay local and git-ignored in `Engine/models/`.
 
-On 21 November 2026 (uncommitted) narration moved to the GPU: Apple MLX 0.32.4
-(macOS 15 build) runs full-precision Kokoro, with the parallel ONNX CPU engine as
-automatic fallback ([Engine/README.md](Engine/README.md)). Verified on the M4 Pro
+On 21 November 2026 narration moved to the GPU: Apple MLX 0.32.4 (macOS 15
+build) runs full-precision Kokoro ([Engine/README.md](Engine/README.md)). Verified on the M4 Pro
 Mac mini, macOS 27.2.1: engine tests (`verify_gpu.py`, `verify_resume.py`,
 `verify_parallel.py` on GPU and forced CPU), frozen-source match, and Debug
 Xcode tests (28, 1 expected skip) including an assertion that the sandboxed
 helper narrated on the GPU. The frozen helper converted *Speechless* (8.4 h) in
 20.7 min, against 72.6 min originally and 45.6 min on the parallel CPU engine;
-Claes approved the sound of a full MLX *Speechless*. Not verified: the production
-sandbox harness (no signing identity in the terminal), macOS 15.6, an 8 GB Mac
-and smaller GPUs. The app grows by about 500 MB (MLX weights plus GPU library).
+Claes approved the sound of a full MLX *Speechless*.
+
+Later on 21 November 2026 (uncommitted) the app ships the weights once: the CPU
+fallback is now the same MLX model on MLX's CPU device, and the ONNX model,
+onnxruntime and kokoro-onnx are gone (tokenizer and trim vendored; phonemes match
+a reference recorded from kokoro-onnx). Claes chose this over keeping ONNX after
+measurement on the M4 Pro: CPU fallback 5.7–6.0× real time against 13.7× for the
+parallel ONNX engine; GPU 33×. GPU and CPU audio agree (duration ratio 1.00,
+loudness 0.98, correlation 0.998). The job identity is unchanged, so jobs
+interrupted under ONNX builds should resume (asserted by test; no real old job
+resumed). Debug app 582 MB, about 400 MB smaller. Verified the same day: engine
+tests (`verify_gpu.py`, `verify_resume.py`, `verify_parallel.py` on GPU and
+forced CPU), frozen-source match, frozen helper conversions on GPU and CPU,
+Debug Xcode tests (28, 1 expected skip) and regenerated notices. MLX peak memory
+per chunk: CPU 0.9–1.6 GB, GPU 2.7–3.4 GB.
+
+Not verified: the production sandbox harness (no signing identity in the
+terminal), macOS 15.6, an 8 GB Mac, smaller GPUs and listening to a full
+CPU-fallback book.
 
 Claes later reported one full conversion and cancelling another. The tested
 build and listening satisfaction are unconfirmed. Keep these runs as owner

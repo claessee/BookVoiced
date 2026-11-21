@@ -12,6 +12,7 @@ from .dsp import hanning
 from .dsp import istft, stft
 
 from .base import check_array_shape
+from .convolution import Conv1d, conv1d, conv_transpose1d
 from .interpolate import interpolate
 
 
@@ -397,13 +398,13 @@ class AdaINResBlock1(nn.Module):
             xt = adain_snake(n1, x, s, a1)
 
             xt = xt.swapaxes(2, 1)
-            xt = c1(xt, mx.conv1d)
+            xt = c1(xt, conv1d)
             xt = xt.swapaxes(2, 1)
 
             xt = adain_snake(n2, xt, s, a2)
 
             xt = xt.swapaxes(2, 1)
-            xt = c2(xt, mx.conv1d)
+            xt = c2(xt, conv1d)
             xt = xt.swapaxes(2, 1)
 
             x = xt + x
@@ -785,7 +786,7 @@ class Generator(nn.Module):
             if i + 1 < len(upsample_rates):
                 stride_f0 = math.prod(upsample_rates[i + 1 :])
                 self.noise_convs.append(
-                    nn.Conv1d(
+                    Conv1d(
                         gen_istft_n_fft + 2,
                         c_cur,
                         kernel_size=stride_f0 * 2,
@@ -796,7 +797,7 @@ class Generator(nn.Module):
                 self.noise_res.append(AdaINResBlock1(c_cur, 7, [1, 3, 5], style_dim))
             else:
                 self.noise_convs.append(
-                    nn.Conv1d(gen_istft_n_fft + 2, c_cur, kernel_size=1)
+                    Conv1d(gen_istft_n_fft + 2, c_cur, kernel_size=1)
                 )
                 self.noise_res.append(AdaINResBlock1(c_cur, 11, [1, 3, 5], style_dim))
         self.post_n_fft = gen_istft_n_fft
@@ -822,7 +823,7 @@ class Generator(nn.Module):
             x_source = self.noise_res[i](x_source, s)
 
             x = x.swapaxes(2, 1)
-            x = self.ups[i](x, mx.conv_transpose1d)
+            x = self.ups[i](x, conv_transpose1d)
             x = x.swapaxes(2, 1)
 
             if i == self.num_upsamples - 1:
@@ -840,7 +841,7 @@ class Generator(nn.Module):
         x = leaky_relu(x, negative_slope=0.01)
 
         x = x.swapaxes(2, 1)
-        x = self.conv_post(x, mx.conv1d)
+        x = self.conv_post(x, conv1d)
         x = x.swapaxes(2, 1)
 
         spec = mx.exp(x[:, : self.post_n_fft // 2 + 1, :])
@@ -911,7 +912,7 @@ class AdainResBlk1d(nn.Module):
 
         if self.learned_sc:
             x = x.swapaxes(2, 1)
-            x = self.conv1x1(x, mx.conv1d)
+            x = self.conv1x1(x, conv1d)
             x = x.swapaxes(2, 1)
         return x
 
@@ -926,18 +927,18 @@ class AdainResBlk1d(nn.Module):
         # and replaces a computed tail sample with 0.
         x = x.swapaxes(2, 1)
         if self.upsample_type != "none":
-            x = self.pool(x, mx.conv_transpose1d)[:, 1:, :]
+            x = self.pool(x, conv_transpose1d)[:, 1:, :]
         x = x.swapaxes(2, 1)
 
         x = x.swapaxes(2, 1)
-        x = self.conv1(self.dropout(x), mx.conv1d)
+        x = self.conv1(self.dropout(x), conv1d)
         x = x.swapaxes(2, 1)
 
         x = self.norm2(x, s)
         x = self.actv(x)
 
         x = x.swapaxes(2, 1)
-        x = self.conv2(x, mx.conv1d)
+        x = self.conv2(x, conv1d)
         x = x.swapaxes(2, 1)
         return x
 
@@ -962,20 +963,20 @@ class Decoder(nn.Module):
         gen_istft_hop_size,
     ):
         super().__init__()
-        self.encode = AdainResBlk1d(dim_in + 2, 1024, style_dim, conv_type=mx.conv1d)
+        self.encode = AdainResBlk1d(dim_in + 2, 1024, style_dim, conv_type=conv1d)
         self.decode = []
         self.decode.append(
-            AdainResBlk1d(1024 + 2 + 64, 1024, style_dim, conv_type=mx.conv1d)
+            AdainResBlk1d(1024 + 2 + 64, 1024, style_dim, conv_type=conv1d)
         )
         self.decode.append(
-            AdainResBlk1d(1024 + 2 + 64, 1024, style_dim, conv_type=mx.conv1d)
+            AdainResBlk1d(1024 + 2 + 64, 1024, style_dim, conv_type=conv1d)
         )
         self.decode.append(
-            AdainResBlk1d(1024 + 2 + 64, 1024, style_dim, conv_type=mx.conv1d)
+            AdainResBlk1d(1024 + 2 + 64, 1024, style_dim, conv_type=conv1d)
         )
         self.decode.append(
             AdainResBlk1d(
-                1024 + 2 + 64, 512, style_dim, upsample=True, conv_type=mx.conv1d
+                1024 + 2 + 64, 512, style_dim, upsample=True, conv_type=conv1d
             )
         )
         self.F0_conv = ConvWeighted(1, 1, kernel_size=3, stride=2, padding=1, groups=1)
@@ -994,11 +995,11 @@ class Decoder(nn.Module):
 
     def __call__(self, asr, F0_curve, N, s):
         s = mx.array(s)
-        F0 = self.F0_conv(F0_curve[:, None, :].swapaxes(2, 1), mx.conv1d).swapaxes(2, 1)
-        N = self.N_conv(N[:, None, :].swapaxes(2, 1), mx.conv1d).swapaxes(2, 1)
+        F0 = self.F0_conv(F0_curve[:, None, :].swapaxes(2, 1), conv1d).swapaxes(2, 1)
+        N = self.N_conv(N[:, None, :].swapaxes(2, 1), conv1d).swapaxes(2, 1)
         x = mx.concatenate([asr, F0, N], axis=1)
         x = self.encode(x, s)
-        asr_res = self.asr_res[0](asr.swapaxes(2, 1), mx.conv1d).swapaxes(2, 1)
+        asr_res = self.asr_res[0](asr.swapaxes(2, 1), conv1d).swapaxes(2, 1)
         res = True
         for block in self.decode:  # Working in MLX
             if res:

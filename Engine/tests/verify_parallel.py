@@ -13,17 +13,17 @@ from pathlib import Path
 
 from ebooklib import epub
 
-from epub_to_m4b import pipeline
+from epub_to_m4b import models, pipeline
 from epub_to_m4b.epub_reader import Book, Chapter, TextSegment, inspect_epub
 from epub_to_m4b.events import Reporter
-from epub_to_m4b.speech import KokoroEngine, PlannedChunk, paragraphs_from_text, performance_core_count, plan_chunks
+from epub_to_m4b.speech import PlannedChunk, paragraphs_from_text, performance_core_count, plan_chunks
 
 
 ENGINE_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = ENGINE_ROOT.parent
 MODELS_DIR = ENGINE_ROOT / "models"
-MODEL_PATH = MODELS_DIR / "kokoro-v1.0.onnx"
-VOICES_PATH = MODELS_DIR / "voices-v1.0.bin"
+# Phonemes recorded from kokoro-onnx before BookVoiced dropped it; they must never change.
+PHONEME_REFERENCE = ENGINE_ROOT / "tests" / "phonemes-reference.json"
 
 
 _SAMPLE_PARAGRAPHS = [
@@ -88,23 +88,28 @@ def _build_test_epub(destination: Path, *, chapters_count: int = 4, repeats_per_
 
 
 def _check_phoneme_equivalence(book: Book) -> dict:
-    engine = KokoroEngine(MODEL_PATH, VOICES_PATH, intra_op_threads=performance_core_count(), inter_op_threads=1)
+    engine, _ = models.ensure_models(Reporter())
+    tokenizer = engine._tokenizer
+    reference = json.loads(PHONEME_REFERENCE.read_text(encoding="utf-8"))["phonemes"]
     results = {}
     for voice, lang in (("af_heart", "en-us"), ("bm_george", "en-gb")):
         engine.language = lang
+        for row in reference[lang]:
+            actual = engine.phonemize(row["text"])
+            assert actual == row["phonemes"], f"Phonemes changed ({lang}): {actual!r} != {row['phonemes']!r}"
         all_chunks: list[PlannedChunk] = []
         skipped: list[str] = []
         for chapter in book.chapters:
             all_chunks.extend(plan_chunks(paragraphs_from_text(chapter.text), engine, skipped))
         assert len(all_chunks) >= 8, f"Expected at least 8 planned chunks, got {len(all_chunks)}"
         for idx, chunk in enumerate(all_chunks):
-            expected = engine._engine.tokenizer.phonemize(chunk.text, lang=lang)
+            expected = tokenizer.phonemize(chunk.text, lang=lang)
             assert chunk.phonemes == expected, (
                 f"Phoneme mismatch at chunk {idx} ({lang}): {chunk.phonemes!r} != {expected!r}"
             )
             assert 0 < len(chunk.phonemes) <= engine.max_input_length
 
-        original_phonemize = engine._engine.tokenizer.phonemize
+        original_phonemize = tokenizer.phonemize
         phonemize_calls = 0
 
         def counted_phonemize(*args, **kwargs):
@@ -112,16 +117,18 @@ def _check_phoneme_equivalence(book: Book) -> dict:
             phonemize_calls += 1
             return original_phonemize(*args, **kwargs)
 
-        engine._engine.tokenizer.phonemize = counted_phonemize
+        tokenizer.phonemize = counted_phonemize
         try:
             for chunk in all_chunks[:3]:
                 audio, rate = engine.synthesize(chunk.text, voice, 1.0, phonemes=chunk.phonemes)
                 assert rate == engine.sample_rate and len(audio) > 0
         finally:
-            engine._engine.tokenizer.phonemize = original_phonemize
+            tokenizer.phonemize = original_phonemize
 
         assert phonemize_calls == 0, f"Expected 0 tokenizer.phonemize calls during pre-phonemized synthesize, got {phonemize_calls}"
-        results[lang] = {"chunks_checked": len(all_chunks), "skipped_count": len(skipped), "rephonemize_calls": phonemize_calls}
+        results[lang] = {"reference_texts": len(reference[lang]), "chunks_checked": len(all_chunks),
+                         "skipped_count": len(skipped), "rephonemize_calls": phonemize_calls}
+    engine.close()
     return results
 
 
@@ -304,119 +311,60 @@ def _check_real_sigint_cancel_and_resume(epub_path: Path, work_dir: Path) -> dic
     }
 
 
-def _run_benchmark_worker(mode: str, chunks_json: str) -> int:
-    from kokoro_onnx import Kokoro
-
+def _run_benchmark_worker(device: str, chunks_json: str) -> int:
+    """Time one MLX device in its own process (MLX's default device is process-wide)."""
+    os.environ["EPUB_TO_M4B_ACCELERATOR"] = device
     items = json.loads(chunks_json)
-    perf_cores = performance_core_count()
-    voice = "bm_george"
-    lang = "en-gb"
-
     t_load0 = time.monotonic()
-    if mode == "baseline":
-        kokoro = Kokoro(str(MODEL_PATH), str(VOICES_PATH))
-        # Warm up one short call outside timed audio loop? No, include real synthesis of all chunks.
-        load_seconds = time.monotonic() - t_load0
-        t_synth0 = time.monotonic()
-        total_samples = 0
-        sample_rate = 24000
-        for item in items:
-            audio, sample_rate = kokoro.create(item["text"], voice=voice, speed=1.0, lang=lang, is_phonemes=False)
-            total_samples += len(audio)
-        synth_seconds = time.monotonic() - t_synth0
-    elif mode == "single_perf_cores":
-        engine = KokoroEngine(
-            MODEL_PATH,
-            VOICES_PATH,
-            intra_op_threads=perf_cores,
-            inter_op_threads=1,
-            allow_spinning=True,
-        )
-        engine.language = lang
-        load_seconds = time.monotonic() - t_load0
-        t_synth0 = time.monotonic()
-        total_samples = 0
-        sample_rate = engine.sample_rate
-        for item in items:
-            audio, sample_rate = engine.synthesize(item["text"], voice, 1.0, phonemes=item["phonemes"])
-            total_samples += len(audio)
-        synth_seconds = time.monotonic() - t_synth0
-    elif mode == "parallel_perf_cores":
-        engine = KokoroEngine(
-            MODEL_PATH,
-            VOICES_PATH,
-            intra_op_threads=2,
-            inter_op_threads=1,
-            allow_spinning=False,
-        )
-        engine.language = lang
-        load_seconds = time.monotonic() - t_load0
-        t_synth0 = time.monotonic()
-        sample_rate = engine.sample_rate
-        with ThreadPoolExecutor(max_workers=perf_cores) as executor:
-            results = list(
-                executor.map(
-                    lambda item: engine.synthesize(item["text"], voice, 1.0, phonemes=item["phonemes"]),
-                    items,
-                )
-            )
-        total_samples = sum(len(audio) for audio, _ in results)
-        synth_seconds = time.monotonic() - t_synth0
-    else:
-        raise ValueError(f"Unknown benchmark mode: {mode}")
-
-    audio_seconds = total_samples / sample_rate
-    peak_rss_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 * 1024)
-    print(
-        json.dumps(
-            {
-                "mode": mode,
-                "perf_cores": perf_cores,
-                "chunks": len(items),
-                "audio_seconds": round(audio_seconds, 2),
-                "load_seconds": round(load_seconds, 3),
-                "synth_seconds": round(synth_seconds, 3),
-                "speed_x": round(audio_seconds / synth_seconds, 2),
-                "peak_rss_mb": round(peak_rss_mb, 1),
-            }
-        ),
-        flush=True,
-    )
+    engine, record = models.ensure_models(Reporter())
+    assert record["backend"] == f"mlx-{device}", record["backend"]
+    engine.language = "en-gb"
+    load_seconds = time.monotonic() - t_load0
+    t_synth0 = time.monotonic()
+    with ThreadPoolExecutor(max_workers=engine.preferred_workers) as executor:
+        results = list(executor.map(
+            lambda item: engine.synthesize(item["text"], "bm_george", 1.0, phonemes=item["phonemes"]), items))
+    synth_seconds = time.monotonic() - t_synth0
+    engine.close()
+    audio_seconds = sum(len(audio) for audio, _ in results) / engine.sample_rate
+    print(json.dumps({
+        "device": device,
+        "chunks": len(items),
+        "audio_seconds": round(audio_seconds, 2),
+        "load_seconds": round(load_seconds, 3),
+        "synth_seconds": round(synth_seconds, 3),
+        "speed_x": round(audio_seconds / synth_seconds, 2),
+        "peak_rss_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 * 1024), 1),
+    }), flush=True)
     return 0
 
 
 def _check_benchmark() -> dict:
-    engine = KokoroEngine(MODEL_PATH, VOICES_PATH, intra_op_threads=performance_core_count(), inter_op_threads=1)
+    engine, _ = models.ensure_models(Reporter())
     engine.language = "en-gb"
     paragraphs = [
         f"Paragraph {i + 1}. " + _SAMPLE_PARAGRAPHS[i % len(_SAMPLE_PARAGRAPHS)]
         for i in range(18)
     ]
     planned = plan_chunks(paragraphs, engine)
+    engine.close()
     payload = json.dumps([{"text": chunk.text, "phonemes": chunk.phonemes} for chunk in planned])
     env = _subprocess_env(ENGINE_ROOT / "build" / "bench-unused")
     results: dict[str, dict] = {}
-    for mode in ("baseline", "single_perf_cores", "parallel_perf_cores"):
+    for device in ("gpu", "cpu"):
         proc = subprocess.run(
-            [sys.executable, __file__, "--benchmark-worker", mode, payload],
+            [sys.executable, __file__, "--benchmark-worker", device, payload],
             capture_output=True,
             text=True,
             env=env,
             check=True,
         )
-        data = json.loads(proc.stdout.strip().splitlines()[-1])
-        results[mode] = data
-
-    base_speed = results["baseline"]["speed_x"]
-    single_speed = results["single_perf_cores"]["speed_x"]
-    parallel_speed = results["parallel_perf_cores"]["speed_x"]
-    results["summary"] = {
-        "single_vs_baseline": round(single_speed / base_speed, 2),
-        "parallel_vs_baseline": round(parallel_speed / base_speed, 2),
-        "parallel_peak_rss_mb": results["parallel_perf_cores"]["peak_rss_mb"],
-    }
-    assert parallel_speed > single_speed > base_speed, results
-    assert results["summary"]["parallel_vs_baseline"] >= 1.5, results["summary"]
+        results[device] = json.loads(proc.stdout.strip().splitlines()[-1])
+    gpu_speed = results["gpu"]["speed_x"]
+    cpu_speed = results["cpu"]["speed_x"]
+    results["summary"] = {"gpu_vs_cpu": round(gpu_speed / cpu_speed, 2)}
+    # Both devices must narrate faster than real time; the GPU must beat the CPU fallback.
+    assert gpu_speed > cpu_speed > 1.0, results
     return results
 
 
