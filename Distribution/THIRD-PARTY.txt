@@ -21,8 +21,9 @@ BookVoiced includes EbookLib (AGPL-3.0-or-later), phonemizer and eSpeak NG
 (GPL-3.0-or-later), FFmpeg, libsndfile and GNU libiconv (LGPL-2.1-or-later),
 Apple MLX (MIT) for narration, Kokoro model code adapted from mlx-audio
 (MIT; see mlx-audio-Kokoro-LICENSE.txt), phonemizer and trim code adapted from
-kokoro-onnx (MIT; see kokoro-onnx-LICENSE.txt), and other components under their own
-licences. Dependency copyright and licence
+kokoro-onnx (MIT; see kokoro-onnx-LICENSE.txt) and librosa (ISC; see
+librosa-LICENSE.txt), and other components under their own licences. Dependency
+copyright and licence
 notices are in Dependencies/ and Python/ and in the standalone licence files.
 PyInstaller's bootloader has a GPL exception; see Dependencies/pyinstaller.
 Kokoro model weights (the MLX conversion) are Apache-2.0; model

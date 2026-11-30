@@ -45,8 +45,9 @@ shutil.copyfile(project / 'build/portable/GPL-3.0.txt', output / 'eSpeak-GPL-3.0
 shutil.copyfile(project / 'build/portable/Kokoro-LICENSE.txt', output / 'Kokoro-LICENSE.txt')
 # Kokoro's GPU model code is adapted from mlx-audio (MIT) and ships inside the engine.
 shutil.copyfile(project / 'Engine/src/epub_to_m4b/mlx_kokoro/LICENSE', output / 'mlx-audio-Kokoro-LICENSE.txt')
-# The phonemizer wrapper and edge trim are adapted from kokoro-onnx (MIT) and ship inside the engine.
+# The phonemizer wrapper and edge trim are adapted from kokoro-onnx (MIT) and librosa (ISC) and ship inside the engine.
 shutil.copyfile(project / 'Engine/src/epub_to_m4b/KOKORO-ONNX-LICENSE', output / 'kokoro-onnx-LICENSE.txt')
+shutil.copyfile(project / 'Engine/src/epub_to_m4b/LIBROSA-LICENSE', output / 'librosa-LICENSE.txt')
 shutil.copyfile(project / 'build/portable/ffmpeg-8.0.1/COPYING.LGPLv2.1', output / 'FFmpeg-LGPL-2.1.txt')
 shutil.copyfile(project / 'scripts/prepare-portable.sh', output / 'Sources/build-ffmpeg.sh')
 shutil.copyfile(project / 'build/portable/python/lib/python3.12/LICENSE.txt', output / 'Python-LICENSE.txt')

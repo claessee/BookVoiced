@@ -96,8 +96,9 @@ from mlx-audio 0.6.7 (MIT, Copyright (c) 2024 Prince Canuma); its licence is kep
 beside the code and as Notices/mlx-audio-Kokoro-LICENSE.txt. The phonemizer
 wrapper (Engine/src/epub_to_m4b/kokoro_text.py) and edge trim (trim.py, itself from
 librosa, ISC) are adapted from kokoro-onnx 0.6.1 (MIT, Copyright (c) 2025
-github.com/thewh1teagle); that licence is kept as Engine/src/epub_to_m4b/KOKORO-ONNX-LICENSE
-and Notices/kokoro-onnx-LICENSE.txt. The earlier ONNX model is no longer shipped.
+github.com/thewh1teagle); those licences are kept as Engine/src/epub_to_m4b/KOKORO-ONNX-LICENSE,
+Engine/src/epub_to_m4b/LIBROSA-LICENSE, Notices/kokoro-onnx-LICENSE.txt and
+Notices/librosa-LICENSE.txt. The earlier ONNX model is no longer shipped.
 
 The upstream model card credits Koniwa (tnc, CC BY 3.0, less than one hour) and
 SIWIS (CC BY 4.0, less than eleven hours) as training data. Preserve its attribution

@@ -59,11 +59,13 @@ for package in json.loads((output.parent / "DEPENDENCIES.json").read_text()):
     matches = [r for r in cached.values()
                if r['file'].lower().replace('-', '_').startswith(prefix.replace('-', '_') + version.replace('-', '_'))]
     if not matches:
+        source_name = 'mlx' if name.lower() == 'mlx-metal' else name.lower()
         matches = [r for r in cached.values()
-                   if r['file'] == f'{name.lower()}-{version}.tar.gz']
+                   if r['file'] == f'{source_name}-{version}.tar.gz']
     if len(matches) == 1 and (output / matches[0]['file']).exists():
         r = matches[0]
-        fetch(r['url'], r['file'], r['sha256'])
+        if not any(existing['file'] == r['file'] for existing in records):
+            fetch(r['url'], r['file'], r['sha256'])
         continue
     with urllib.request.urlopen(f"https://pypi.org/pypi/{name}/{version}/json", timeout=90) as response:
         info = json.load(response)

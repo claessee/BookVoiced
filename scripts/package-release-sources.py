@@ -55,8 +55,14 @@ for p in (project / 'Verification').rglob('*'):
 
 # The narration engine is part of the app source; model weights are excluded
 # (verified-models.json records their download URLs, sizes and SHA-256).
-engine_sources = [(p, 'BookVoiced/Engine/src/' + str(p.relative_to(backend / 'src')))
-                  for p in (backend / 'src').rglob('*.py')]
+engine_sources = [
+    (p, 'BookVoiced/Engine/src/' + str(p.relative_to(backend / 'src')))
+    for p in (backend / 'src').rglob('*')
+    if p.is_file() and (
+        p.suffix == '.py'
+        or any(token in p.name.upper() for token in ('LICENSE', 'LICENCE', 'COPYING', 'NOTICE'))
+    )
+]
 if not engine_sources:
     raise SystemExit('Engine source missing')
 engine_sources += [(p, 'BookVoiced/Engine/tests/' + p.name) for p in (backend / 'tests').glob('*.py')]
