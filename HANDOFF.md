@@ -65,8 +65,8 @@ a full CPU-fallback book.
 ## Next actions
 
 1. When Claes chooses, delete `claessee/BookVoiced-private-history`.
-2. Optional: retake the Automatic narration screenshot with a neutral inbox
-   path and book title; fix the "1 files" count wording in the queue header.
+2. Optional: fix the "1 files" count wording in the Automatic narration queue
+   header.
 
 ## Task references
 
