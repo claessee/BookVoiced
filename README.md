@@ -1,8 +1,65 @@
-# BookVoiced
+<p align="center">
+  <img src="BookVoiced/Resources/Assets.xcassets/AppIcon.appiconset/icon_128x128@2x.png" width="128" height="128" alt="BookVoiced app icon">
+</p>
 
-A native SwiftUI macOS menu-bar utility for turning DRM-free EPUBs, plain-text files, and pasted text into M4B audiobooks. English narration runs locally through the existing Kokoro / FFmpeg converter. An optional watched folder converts incoming `.txt` files automatically, including files saved to iCloud Drive from an iPhone.
+<h1 align="center">BookVoiced</h1>
 
-Read [PRODUCT.md](PRODUCT.md) for the product definition and [AGENTS.md](AGENTS.md) for repository working instructions. The Python converter is an external project and is deliberately excluded from Git; this repository tracks the native app and its tooling. Build products, installers, models, generated dependency notices, personal media, and verification snapshots also stay local.
+<p align="center"><strong>Turn books and text into audiobooks on your Mac.</strong><br>
+Free, open source and fully offline. Your books never leave your Mac.</p>
+
+<p align="center">
+  <a href="https://github.com/claessee/BookVoiced/releases/latest"><strong>Download BookVoiced for Mac</strong></a>
+  · Apple Silicon · macOS 15.6 or later · signed and notarized by Apple
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/review-and-narrate.png" width="820" alt="BookVoiced preparing Little Lord Fauntleroy as an audiobook, with the reading order, a text preview, the George voice, a pace slider and a Create Audiobook button">
+</p>
+
+BookVoiced turns DRM-free EPUBs, plain-text files and pasted text into real audiobooks: M4B files with named chapters and cover art, ready for Apple Books or any audiobook player. Narration runs on your Mac's GPU with 28 natural English voices. There is no account, no subscription, no upload and nothing extra to install.
+
+## Why BookVoiced
+
+- **Hear it before you convert.** Review the chapters and full text, pick a voice, set the pace from 0.5× to 2×, and listen to a sample of your own book.
+- **Real audiobooks.** Chaptered M4B output with the book's own cover, or a clean generated cover when it has none. Every file is fully decoded and checked before it is saved.
+- **Fast and local.** Narration runs on Apple Silicon through Apple MLX. A 23-minute book converted in about two minutes on an M1 Mac mini.
+- **A folder that does the work.** Point BookVoiced at an inbox folder, such as one in iCloud Drive. Save a text file from your iPhone and a finished audiobook appears in your audio folder.
+- **Private by design.** Your books, text and audio stay on your Mac. The only network request is an occasional check of GitHub for a newer version, and nothing about your books is sent.
+- **Safe with your files.** Originals are never modified, existing audiobooks are never overwritten without your confirmation, and interrupted jobs pick up where they left off.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/audiobook-ready.png" alt="BookVoiced with A Modest Proposal by Jonathan Swift finished as an audiobook, with chapters and audio verified"></td>
+    <td width="50%"><img src="docs/screenshots/automatic-narration.png" alt="BookVoiced Automatic narration view with a monitored text inbox, an audio folder and a file being packaged as an M4B"></td>
+  </tr>
+  <tr>
+    <td><sub>Every audiobook is verified before it is saved.</sub></td>
+    <td><sub>Automatic narration turns new text files into audiobooks in the background.</sub></td>
+  </tr>
+</table>
+
+## Install
+
+1. Download `BookVoiced-1.0.0-arm64.dmg` from the [latest release](https://github.com/claessee/BookVoiced/releases/latest).
+2. Open it and drag **BookVoiced** to **Applications**.
+3. Open BookVoiced. Its book icon appears in the menu bar and the workspace opens.
+4. Choose an EPUB or text file, or paste text, then pick a voice and create your audiobook.
+
+Requires a Mac with Apple Silicon (M1 or later) and macOS 15.6 or later. English narration only. BookVoiced reads DRM-free books; it does not remove copy protection. Use it with books and text you have the right to convert, such as your own writing or public-domain books from [Project Gutenberg](https://www.gutenberg.org) and [Standard Ebooks](https://standardebooks.org).
+
+## Licence and source
+
+BookVoiced is free software licensed under the [GNU Affero General Public License v3.0 or later](LICENSE). It bundles open-source components under their own licences, including EbookLib, phonemizer, eSpeak NG, FFmpeg, libsndfile, GNU libiconv, Apple MLX, mlx-audio and the Apache-2.0 Kokoro-82M voices. Full notices are in the app under **Licences and Sources…** and in [Distribution/THIRD-PARTY.txt](Distribution/THIRD-PARTY.txt).
+
+Each release includes the exact matching source: `BookVoiced-source.tar.gz` (app and narration engine) and `BookVoiced-dependency-sources.tar.gz` (third-party sources and rebuild notes), with `SHA256SUMS`. GitHub's automatic source ZIP does not include the dependency sources or model weights. See [Distribution/SOURCE-REBUILD.md](Distribution/SOURCE-REBUILD.md) to rebuild.
+
+Screenshots show public-domain books: *Little Lord Fauntleroy* by Frances Hodgson Burnett and *A Modest Proposal* by Jonathan Swift.
+
+---
+
+## For developers
+
+A native SwiftUI macOS menu-bar utility. English narration runs locally through the bundled Python narration engine in [`Engine/`](Engine/README.md) (Kokoro on Apple MLX, with FFmpeg packaging). Read [PRODUCT.md](PRODUCT.md) for the product definition and [AGENTS.md](AGENTS.md) for repository working instructions. Build products, installers, model weights, generated dependency notices, personal media and verification snapshots stay local and out of Git.
 
 ## Menu bar and text workflow
 
