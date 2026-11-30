@@ -58,14 +58,14 @@ a full CPU-fallback book.
   original private repository was renamed `claessee/BookVoiced-private-history`
   (still private) so old commit IDs cannot be viewed publicly; a local bundle is
   in `dist/backup-main-before-email-rewrite-20261130.bundle`.
+- klarhetstudio.com/apps/bookvoiced is live (30 November 2026) with the
+  download button, v1.0.0 source and dependency-source links, SHA256SUMS,
+  GitHub and AGPL notice; every linked URL returned 200.
 
 ## Next actions
 
-1. Push/deploy the prepared klarhet-web BookVoiced page (download button,
-   version-matched source links and AGPL notice) after Claes approves, then
-   confirm the live links.
-2. When Claes chooses, delete `claessee/BookVoiced-private-history`.
-3. Optional: retake the Automatic narration screenshot with a neutral inbox
+1. When Claes chooses, delete `claessee/BookVoiced-private-history`.
+2. Optional: retake the Automatic narration screenshot with a neutral inbox
    path and book title; fix the "1 files" count wording in the queue header.
 
 ## Task references
