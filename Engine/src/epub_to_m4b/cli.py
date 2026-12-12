@@ -7,11 +7,8 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .epub_reader import write_inspection_text
-from .text_reader import inspect_source
 from .events import Reporter
 from .models import ROOT, SUPPORTED_VOICES, ensure_models, voice_catalog
-from .pipeline import convert_book, default_output, make_preview
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -80,6 +77,9 @@ def _inspection_path(book) -> Path:
 
 
 def _command_inspect(args) -> int:
+    from .epub_reader import write_inspection_text
+    from .text_reader import inspect_source
+
     book = inspect_source(args.epub)
     if args.json:
         print(json.dumps({"event": "inspection", **book.json_value(include_text=True)}, ensure_ascii=False), flush=True)
@@ -91,6 +91,9 @@ def _command_inspect(args) -> int:
 
 
 def _command_preview(args) -> int:
+    from .pipeline import make_preview
+    from .text_reader import inspect_source
+
     book = inspect_source(args.epub)
     reporter = Reporter(args.json_progress)
     output = args.output or (ROOT / "jobs" / "previews" / f"{book.sha256[:16]}-chapter-{args.chapter:03d}-{args.voice}-{args.speed:g}.wav")
@@ -105,6 +108,9 @@ def _command_preview(args) -> int:
 
 
 def _command_convert(args) -> int:
+    from .pipeline import convert_book, default_output
+    from .text_reader import inspect_source
+
     book = inspect_source(args.epub)
     ignored = set(args.ignore_section)
     available = {chapter.index for chapter in book.chapters}

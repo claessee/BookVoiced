@@ -24,7 +24,8 @@ def inspect_text(path: str | Path) -> Book:
         text = raw.decode(encoding)
     except UnicodeError as error:
         raise ValueError("The text file could not be decoded. Save it as UTF-8 or UTF-16 with a byte-order mark.") from error
-    if "\x00" in text or any(ord(char) < 32 and char not in "\n\r\t\f" for char in text):
+    # Reject C0 controls except tab, LF, form feed and CR in one native scan.
+    if re.search(r"[\x00-\x08\x0b\x0e-\x1f]", text):
         raise ValueError("This file contains binary data. Choose a plain-text .txt file.")
     text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
     if not text:

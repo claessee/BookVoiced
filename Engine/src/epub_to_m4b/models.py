@@ -4,13 +4,14 @@ import hashlib
 import json
 import os
 import time
-import urllib.error
-import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .events import Reporter
-from .speech import KokoroEngine
+
+if TYPE_CHECKING:
+    from .speech import KokoroEngine
 
 
 ROOT = Path(os.environ.get("EPUB_TO_M4B_HOME", Path(__file__).resolve().parents[2])).expanduser().resolve()
@@ -70,6 +71,9 @@ def _write_json_atomic(path: Path, value: dict) -> None:
 
 
 def _download_one(name: str, url: str, reporter: Reporter) -> Path:
+    import urllib.error
+    import urllib.request
+
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
     destination = MODELS_DIR / name
     partial = destination.with_suffix(destination.suffix + ".part")
@@ -146,6 +150,8 @@ def _check_engine(engine: KokoroEngine) -> set[str]:
 
 
 def _load_engine(reporter: Reporter, device: str) -> tuple[KokoroEngine, set[str]]:
+    from .speech import KokoroEngine
+
     def fell_back() -> None:
         reporter.emit("progress", phase="synthesis", message="The GPU stopped responding; continuing on the CPU.")
 

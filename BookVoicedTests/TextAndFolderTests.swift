@@ -119,6 +119,34 @@ final class TextAndFolderTests: XCTestCase {
     }
 
     @MainActor
+    func testBatchScanPersistsEverySnapshotOnceAcrossRelaunch() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let inbox = root.appendingPathComponent("Inbox"), output = root.appendingPathComponent("Audio")
+        try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let manual = BookVoicedModel(autoConnect: false, savePreferences: false)
+        let monitor = WatchFolderService(manual: manual, dataRoot: root, connectWorker: false)
+        try monitor.setFolder(inbox, input: true)
+        try monitor.setFolder(output, input: false)
+        monitor.setEnabled(true)
+        let names = (0..<67).map { "Story-\($0).txt" }.sorted()
+        for name in names { try Data(name.utf8).write(to: inbox.appendingPathComponent(name)) }
+        let now = Date()
+        await monitor.scanOnce(now: now)
+        await monitor.scanOnce(now: now.addingTimeInterval(4))
+        XCTAssertEqual(monitor.jobs.map(\.sourceName), names)
+        let restored = WatchFolderService(manual: manual, dataRoot: root, connectWorker: false)
+        await restored.scanOnce(now: now.addingTimeInterval(5))
+        await restored.scanOnce(now: now.addingTimeInterval(9))
+        XCTAssertEqual(restored.jobs.map(\.id), monitor.jobs.map(\.id))
+        for job in restored.jobs {
+            let snapshot = restored.root.appendingPathComponent("Sources/\(job.id.uuidString)/\(job.sourceName)")
+            XCTAssertEqual(try Data(contentsOf: snapshot), Data(job.sourceName.utf8))
+        }
+    }
+
+    @MainActor
     func testRenewFolderGrantsWithPausedQueuedSnapshots() async throws {
         let root = try temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }

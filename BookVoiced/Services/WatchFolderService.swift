@@ -123,7 +123,7 @@ final class WatchFolderService {
             }
         }
         refreshLoginStatus()
-        if connectWorker { reconnectEngine() }
+        if connectWorker { Task { await engine.connect(sharingCatalogFrom: manual.engine) } }
     }
 
     func reconnectEngine() {
@@ -249,22 +249,41 @@ final class WatchFolderService {
             var updated = scan.observations
             for file in scan.files { updated[file.name]?.submitted = false }
             defer { observations = updated }
+            // Commit immutable snapshots together instead of rewriting the full history
+            // for each file. Only a successful commit marks new versions submitted.
+            var known = scan.files.isEmpty ? Set<String>() : Set(jobs.map(\.identity))
+            var staged: [WatchFolderJob] = []
+            func commitSnapshots() -> Bool {
+                guard !staged.isEmpty else { return true }
+                jobs.append(contentsOf: staged)
+                guard saveOrStop() else { return false }
+                for job in staged { updated[job.sourceName]?.submitted = true }
+                staged.removeAll()
+                return true
+            }
             for file in scan.files {
                 let identity = TextFileNames.digest(Data((folder.standardizedFileURL.path + "/" + file.name + "\u{0}" + file.digest).utf8))
-                if !jobs.contains(where: { $0.identity == identity }) {
-                    let job = WatchFolderJob(identity: identity, sourceName: file.name, sourceDigest: file.digest,
-                                             outputBookmark: outputBookmark, voice: configuration.voice, speed: configuration.speed,
-                                             characterCount: file.characterCount, coverStyle: configuration.coverStyle)
-                    let destination = snapshotURL(job)
+                guard known.insert(identity).inserted else {
+                    updated[file.name]?.submitted = true
+                    continue
+                }
+                let job = WatchFolderJob(identity: identity, sourceName: file.name, sourceDigest: file.digest,
+                                         outputBookmark: outputBookmark, voice: configuration.voice, speed: configuration.speed,
+                                         characterCount: file.characterCount, coverStyle: configuration.coverStyle)
+                let destination = snapshotURL(job)
+                do {
                     try await Task.detached(priority: .utility) {
                         try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
                         try file.data.write(to: destination, options: .atomic)
                     }.value
-                    jobs.append(job)
-                    guard saveOrStop() else { return }
+                } catch {
+                    guard commitSnapshots() else { return }
+                    throw error
                 }
-                updated[file.name]?.submitted = true
+                staged.append(job)
+                if staged.count == 32, !commitSnapshots() { return }
             }
+            guard commitSnapshots() else { return }
             if !scan.notices.isEmpty { errorMessage = scan.notices.joined(separator: "\n") }
             if scan.notices.isEmpty { lastSuccessfulScan = now }
             if !isProcessing {

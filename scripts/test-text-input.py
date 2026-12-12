@@ -31,6 +31,18 @@ class TextInputTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     inspect_text(path)
 
+    def test_control_characters_preserve_the_text_input_policy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'Controls.txt'
+            for value in range(32):
+                with self.subTest(value=value):
+                    path.write_bytes(b'A' + bytes([value]) + b'B')
+                    if value in (9, 10, 12, 13):
+                        self.assertEqual(inspect_text(path).full_text, 'A' + chr(value).replace('\r', '\n') + 'B')
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'binary data'):
+                            inspect_text(path)
+
     def test_filename_title_whitespace_matches_audio_metadata(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'My   article.txt'

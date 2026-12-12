@@ -45,12 +45,25 @@ final class NarrationEngine {
 
     init(root: URL) { self.root = root }
 
-    /// Concurrent callers share one capabilities request.
+    /// The two launch-time workers use the same bundled catalog. Only share
+    /// the result of discovery, never a converter session or cancellation.
     @discardableResult
-    func connect() async -> Bool {
+    func connect(sharingCatalogFrom source: NarrationEngine? = nil) async -> Bool {
         if let connection { return await connection.value }
         if busy { return ready }
-        let task = Task { await performConnect() }
+        let discovery = source?.connection
+        let task = Task {
+            if let source, source !== self, source.root == root {
+                if let discovery { _ = await discovery.value }
+                if source.ready {
+                    voices = source.voices
+                    languages = source.languages
+                    connectionError = nil
+                    return true
+                }
+            }
+            return await performConnect()
+        }
         connection = task
         defer { connection = nil }
         return await task.value

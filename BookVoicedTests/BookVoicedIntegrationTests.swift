@@ -3,6 +3,24 @@ import XCTest
 
 final class BookVoicedIntegrationTests: XCTestCase {
     @MainActor
+    func testStartupSharesCatalogWithoutLaunchingASecondHelper() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let manual = BookVoicedModel(root: root, savePreferences: false)
+        let monitor = WatchFolderService(manual: manual, dataRoot: root)
+        try await idle(manual, seconds: 30)
+        let deadline = Date().addingTimeInterval(5)
+        while !monitor.engine.ready && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(manual.engineReady)
+        XCTAssertEqual(monitor.engine.voices, manual.voices)
+        XCTAssertEqual(monitor.engine.languages, manual.languages)
+        XCTAssertNil(monitor.engine.startedAt, "The automatic worker should reuse discovery")
+        XCTAssertFalse(monitor.engine === manual.engine)
+    }
+
+    @MainActor
     func testIncludedEngineInspectionPreviewConversionAndReplacement() async throws {
         XCTAssertTrue(EngineConfiguration.hasBundledEngine, "Sandbox tests require the bundled engine")
         let input = try XCTUnwrap(Bundle.main.resourceURL?.appendingPathComponent("TestFixtures/covered-fixture.epub"))

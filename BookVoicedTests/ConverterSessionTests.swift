@@ -35,6 +35,31 @@ final class ConverterSessionTests: XCTestCase {
         wait(for: [done], timeout: 5)
     }
 
+    func testLargeInspectionBetweenSmallEventsPreservesUnicodeAndOrder() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let text = String(repeating: "Ångström 📖 ", count: 100_000)
+        let lines = """
+        {"event":"progress"}
+
+        {"event":"inspection","text":"\(text)"}
+        {"event":"complete"}
+        """
+        try Data(lines.utf8).write(to: file)
+        let spec = LaunchSpecification(executable: URL(fileURLWithPath: "/bin/cat"), arguments: [file.path],
+                                       directory: file.deletingLastPathComponent(), environment: [:])
+        let done = expectation(description: "large inspection drained")
+        let received = EventRecorder()
+        ConverterSession().start(spec, onEvent: { received.append($0) }, onFinish: { result in
+            XCTAssertEqual(result.status, 0)
+            XCTAssertTrue(result.diagnostic.isEmpty)
+            XCTAssertEqual(received.events.map(\.event), ["progress", "inspection", "complete"])
+            XCTAssertTrue(received.events.first { $0.event == "inspection" }?.text == text)
+            done.fulfill()
+        })
+        wait(for: [done], timeout: 5)
+    }
+
     func testStderrFloodCannotDeadlock() {
         let done = expectation(description: "stderr consumed")
         let session = ConverterSession()

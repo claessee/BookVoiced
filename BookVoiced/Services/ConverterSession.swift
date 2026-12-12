@@ -114,11 +114,16 @@ final class ConverterSession: Sendable {
                 while true {
                     let data = output.fileHandleForReading.availableData
                     if data.isEmpty { break }
-                    pending.append(data)
-                    while let newline = pending.firstIndex(of: 10) {
-                        consume(Data(pending[..<newline]))
-                        pending.removeSubrange(...newline)
+                    // A whole book can arrive as one JSON line across many reads.
+                    // Only the new bytes can contain a delimiter.
+                    var start = data.startIndex
+                    while let newline = data[start...].firstIndex(of: 10) {
+                        pending.append(data[start..<newline])
+                        consume(pending)
+                        pending.removeAll()
+                        start = data.index(after: newline)
                     }
+                    pending.append(data[start...])
                 }
                 consume(pending)
                 try? output.fileHandleForReading.close()
