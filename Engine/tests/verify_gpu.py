@@ -98,6 +98,35 @@ def check_fallback() -> dict:
     return {"fallback_backend": engine.active_backend, "notices": len(notices)}
 
 
+def check_recurrent_states() -> None:
+    """Compare every hidden output and both final cells with a direct recurrence."""
+    import mlx.core as mx
+
+    from epub_to_m4b.mlx_kokoro.modules import LSTM
+
+    rng = np.random.default_rng(42)
+    x = mx.array(rng.standard_normal((1, 13, 8)).astype(np.float32))
+    for device in (mx.gpu, mx.cpu):
+        with mx.stream(device):
+            layer = LSTM(8, 4)
+            output, states = layer(x)
+            for direction, name in enumerate(("forward", "backward")):
+                wx, wh, bi, bh = (np.asarray(getattr(layer, f"{key}_{name}"))
+                                  for key in ("Wx", "Wh", "bias_ih", "bias_hh"))
+                h = c = np.zeros((1, 4), dtype=np.float32)
+                indices = range(x.shape[1])
+                values = np.asarray(x)
+                for t in (reversed(indices) if direction else indices):
+                    gates = values[:, t] @ wx.T + bi + h @ wh.T + bh
+                    i, f, g, o = np.split(gates, 4, axis=-1)
+                    c = c / (1 + np.exp(-f)) + np.tanh(g) / (1 + np.exp(-i))
+                    h = np.tanh(c) / (1 + np.exp(-o))
+                    actual = np.asarray(output)[:, t, direction * 4:(direction + 1) * 4]
+                    np.testing.assert_allclose(actual, h, atol=1e-6)
+                for actual, expected in zip(states[direction], (h, c)):
+                    np.testing.assert_allclose(np.asarray(actual), expected, atol=1e-6)
+
+
 def check_cpu_convolutions() -> dict:
     """The CPU matrix-multiply convolutions equal MLX's own, for the model's layer shapes."""
     import mlx.core as mx
@@ -151,6 +180,7 @@ def check_conversion(work: Path) -> dict:
 def main() -> int:
     work = ROOT / "build" / f"gpu-check-{uuid.uuid4().hex[:8]}"
     work.mkdir(parents=True, exist_ok=True)
+    check_recurrent_states()
     report = {
         "selection_and_parity": check_selection_and_parity(),
         "fallback": check_fallback(),

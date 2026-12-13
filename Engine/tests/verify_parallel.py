@@ -253,7 +253,8 @@ def _check_real_sigint_cancel_and_resume(epub_path: Path, work_dir: Path) -> dic
     assert returncode == 130, f"Expected exit code 130 after SIGINT, got {returncode} (stderr={stderr!r})"
     assert cancel_seconds < 8.0, f"SIGINT cancel took {cancel_seconds:.2f}s (must be < 8s)"
     assert not output_path.exists(), "Cancelled conversion left an M4B file."
-    leftover_tmps = list(home_dir.rglob("*.wav.tmp")) + list(work_dir.glob("*.partial.m4b"))
+    leftover_tmps = (list(home_dir.rglob("*.wav.tmp")) + list(home_dir.rglob("encoding.m4a"))
+                     + list(work_dir.glob("*.partial.m4b")))
     assert not leftover_tmps, f"Leftover temp files after SIGINT: {leftover_tmps}"
 
     manifests = list((home_dir / "jobs").glob("*/*/manifest.json"))
@@ -300,6 +301,7 @@ def _check_real_sigint_cancel_and_resume(epub_path: Path, work_dir: Path) -> dic
 
     assert reused_count == saved_chunks, f"Expected {saved_chunks} reused chunks on resume, got {reused_count}"
     assert completed_event is not None and output_path.is_file()
+    assert completed_event["reused_chunks"] == reused_count, completed_event
     final_manifest = json.loads(manifests[0].read_text(encoding="utf-8"))
     assert final_manifest["state"] == "verified"
     return {

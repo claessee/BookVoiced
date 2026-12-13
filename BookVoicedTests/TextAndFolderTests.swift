@@ -498,7 +498,11 @@ final class TextAndFolderTests: XCTestCase {
         try await idle(delegate.model, seconds: 30)
         delegate.showWindow(false)
         try await Task.sleep(for: .milliseconds(100))
-        let window = try XCTUnwrap(NSApp.keyWindow)
+        // A locked session has no key window. Inspect this delegate's workspace,
+        // which is distinct from the test host's own BookVoiced window.
+        let window = try XCTUnwrap(NSApp.windows.first { $0.delegate === delegate })
+        XCTAssertTrue(window.isVisible)
+        if NSApp.isActive { XCTAssertTrue(window.isKeyWindow) }
         XCTAssertEqual(window.title, "BookVoiced")
         let minimumFrame = window.frameRect(forContentRect: NSRect(origin: .zero, size: window.contentMinSize))
         XCTAssertEqual(minimumFrame.width, BookVoicedWindow.minimumSize.width)

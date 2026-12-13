@@ -1,5 +1,5 @@
 # Adapted from mlx-audio 0.6.7 (mlx_audio/tts/models/kokoro/istftnet.py), Copyright (c) 2024 Prince Canuma,
-# MIT licence (see LICENSE in this folder). Changes for BookVoiced: local import paths only.
+# MIT licence (see LICENSE in this folder). Changes for BookVoiced: local kernels and bounded residual evaluation.
 
 import math
 from functools import partial
@@ -408,6 +408,9 @@ class AdaINResBlock1(nn.Module):
             xt = xt.swapaxes(2, 1)
 
             x = xt + x
+            # Release large temporary vocoder tensors before the next residual.
+            if mx.default_device() == mx.gpu:
+                mx.eval(x)
         return x
 
 

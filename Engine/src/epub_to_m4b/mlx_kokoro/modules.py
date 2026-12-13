@@ -1,5 +1,5 @@
 # Adapted from mlx-audio 0.6.7 (mlx_audio/tts/models/kokoro/modules.py), Copyright (c) 2024 Prince Canuma,
-# MIT licence (see LICENSE in this folder). Changes for BookVoiced: local import paths only.
+# MIT licence (see LICENSE in this folder). Changes for BookVoiced: local imports and compiled bidirectional LSTM steps.
 
 import math
 from dataclasses import dataclass
@@ -94,6 +94,13 @@ class AdaLayerNorm(nn.Module):
         return (1 + gamma) * x + beta
 
 
+@mx.compile
+def _lstm_step(projected, recurrent, hidden, cell):
+    i, f, g, o = mx.split(projected + hidden @ recurrent, 4, axis=-1)
+    cell = mx.sigmoid(f) * cell + mx.sigmoid(i) * mx.tanh(g)
+    return mx.sigmoid(o) * mx.tanh(cell), cell
+
+
 class LSTM(nn.Module):
     def __init__(
         self,
@@ -153,94 +160,22 @@ class LSTM(nn.Module):
             f"hidden_size={self.hidden_size}, bias={self.bias}"
         )
 
-    def _forward_direction(self, x, hidden=None, cell=None):
-        """Process sequence in forward direction"""
-        # Pre-compute input projections
-        if self.bias_ih_forward is not None and self.bias_hh_forward is not None:
-            x_proj = mx.addmm(
-                self.bias_ih_forward + self.bias_hh_forward, x, self.Wx_forward.T
-            )
-        else:
-            x_proj = x @ self.Wx_forward.T
-
-        all_hidden = []
-        all_cell = []
-
-        seq_len = x.shape[-2]
-
-        # Initialize hidden and cell states if not provided
+    def _direction(self, x, wx, wh, bias_ih, bias_hh, hidden, cell, reverse=False):
+        projected = mx.addmm(bias_ih + bias_hh, x, wx.T) if self.bias else x @ wx.T
         if hidden is None:
             hidden = mx.zeros((x.shape[0], self.hidden_size))
         if cell is None:
             cell = mx.zeros((x.shape[0], self.hidden_size))
-
-        # Process sequence in forward direction (0 to seq_len-1)
-        for idx in range(seq_len):
-            ifgo = x_proj[..., idx, :]
-            ifgo = ifgo + hidden @ self.Wh_forward.T
-
-            # Split gates
-            i, f, g, o = mx.split(ifgo, 4, axis=-1)
-
-            # Apply activations
-            i = mx.sigmoid(i)
-            f = mx.sigmoid(f)
-            g = mx.tanh(g)
-            o = mx.sigmoid(o)
-
-            # Update cell and hidden states
-            cell = f * cell + i * g
-            hidden = o * mx.tanh(cell)
-
-            all_cell.append(cell)
-            all_hidden.append(hidden)
-
-        return mx.stack(all_hidden, axis=-2), mx.stack(all_cell, axis=-2)
-
-    def _backward_direction(self, x, hidden=None, cell=None):
-        """Process sequence in backward direction"""
-        # Pre-compute input projections
-        if self.bias_ih_backward is not None and self.bias_hh_backward is not None:
-            x_proj = mx.addmm(
-                self.bias_ih_backward + self.bias_hh_backward, x, self.Wx_backward.T
-            )
-        else:
-            x_proj = x @ self.Wx_backward.T
-
-        all_hidden = []
-        all_cell = []
-
-        seq_len = x.shape[-2]
-
-        # Initialize hidden and cell states if not provided
-        if hidden is None:
-            hidden = mx.zeros((x.shape[0], self.hidden_size))
-        if cell is None:
-            cell = mx.zeros((x.shape[0], self.hidden_size))
-
-        # Process sequence in backward direction (seq_len-1 to 0)
-        for idx in range(seq_len - 1, -1, -1):
-            ifgo = x_proj[..., idx, :]
-            ifgo = ifgo + hidden @ self.Wh_backward.T
-
-            # Split gates
-            i, f, g, o = mx.split(ifgo, 4, axis=-1)
-
-            # Apply activations
-            i = mx.sigmoid(i)
-            f = mx.sigmoid(f)
-            g = mx.tanh(g)
-            o = mx.sigmoid(o)
-
-            # Update cell and hidden states
-            cell = f * cell + i * g
-            hidden = o * mx.tanh(cell)
-
-            # Insert at beginning to maintain original sequence order
-            all_cell.insert(0, cell)
-            all_hidden.insert(0, hidden)
-
-        return mx.stack(all_hidden, axis=-2), mx.stack(all_cell, axis=-2)
+        indices = range(x.shape[-2])
+        # Each step needs the previous cell, but only the final cell is returned.
+        outputs = []
+        recurrent = wh.T
+        for idx in (reversed(indices) if reverse else indices):
+            hidden, cell = _lstm_step(projected[..., idx, :], recurrent, hidden, cell)
+            outputs.append(hidden)
+        if reverse:
+            outputs.reverse()
+        return mx.stack(outputs, axis=-2), cell
 
     def __call__(
         self,
@@ -270,13 +205,15 @@ class LSTM(nn.Module):
             x = mx.expand_dims(x, axis=0)  # (1, seq_len, input_size)
 
         # Forward direction
-        forward_hidden, forward_cell = self._forward_direction(
-            x, hidden_forward, cell_forward
+        forward_hidden, forward_cell = self._direction(
+            x, self.Wx_forward, self.Wh_forward, self.bias_ih_forward, self.bias_hh_forward,
+            hidden_forward, cell_forward
         )
 
         # Backward direction
-        backward_hidden, backward_cell = self._backward_direction(
-            x, hidden_backward, cell_backward
+        backward_hidden, backward_cell = self._direction(
+            x, self.Wx_backward, self.Wh_backward, self.bias_ih_backward, self.bias_hh_backward,
+            hidden_backward, cell_backward, reverse=True
         )
 
         # Concatenate outputs along the feature dimension
@@ -284,8 +221,8 @@ class LSTM(nn.Module):
 
         # Return combined output and final states for both directions
         return output, (
-            (forward_hidden[..., -1, :], forward_cell[..., -1, :]),
-            (backward_hidden[..., 0, :], backward_cell[..., 0, :]),
+            (forward_hidden[..., -1, :], forward_cell),
+            (backward_hidden[..., 0, :], backward_cell),
         )
 
 

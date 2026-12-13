@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import threading
 import uuid
 from pathlib import Path
@@ -89,6 +90,7 @@ manifest_path = manifests[0]
 partial_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 assert partial_manifest["state"] == "interrupted"
 assert len(partial_manifest["chunks"]) == 1, partial_manifest["chunks"]
+assert not (manifest_path.parent / "encoding.m4a").exists()
 
 resume_calls = 0
 resume_lock = threading.Lock()
@@ -108,13 +110,24 @@ def count_resumed_synthesis(reporter, *args, **kwargs):
     return engine, manifest
 
 
+class CompletionReporter(Reporter):
+    reused_chunks = None
+
+    def emit(self, event: str, **values) -> None:
+        super().emit(event, **values)
+        if event == "complete":
+            self.reused_chunks = values["reused_chunks"]
+
+
+reporter = CompletionReporter()
 pipeline.ensure_models = count_resumed_synthesis
 try:
-    result = pipeline.convert_book(book, OUTPUT, "af_heart", 1.0, False, Reporter())
+    result = pipeline.convert_book(book, OUTPUT, "af_heart", 1.0, False, reporter)
 finally:
     pipeline.ensure_models = actual_ensure_models
 
 assert resume_calls == 1, f"Expected 1 chunk synthesized on resume, got {resume_calls}."
+assert reporter.reused_chunks == 1, reporter.reused_chunks
 assert OUTPUT.is_file()
 completed = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))
 assert completed["state"] == "verified"
@@ -125,12 +138,31 @@ assert completed["chapter_timing"][0]["end_frames"] == completed["chapter_timing
 assert completed["chapter_timing"][1]["end_frames"] == sum(value["frames"] for value in completed["chunks"].values())
 assert result["probe"]["chapters"][0]["tags"]["title"] == "First Chapter"
 assert result["probe"]["chapters"][1]["tags"]["title"] == "Second Chapter"
+assert not (manifest_path.parent / "encoding.m4a").exists()
+assert not (manifest_path.parent / "assembled.wav").exists()
+
+# Simulate a later cached chapter arriving before the missing earlier one.
+# The result must decode to exactly the same samples as the resumed book.
+def decoded_audio(path: Path) -> bytes:
+    return subprocess.check_output([
+        pipeline._find_binary("ffmpeg"), "-v", "error", "-nostdin", "-i", str(path),
+        "-map", "0:a:0", "-map_metadata", "-1", "-c:a", "pcm_s16le", "-f", "wav", "pipe:1",
+    ])
+
+
+reordered = pipeline.ROOT / "reordered.m4a"
+planned = [(chapter, 1, None) for chapter in book.chapters]
+with pipeline._aac_stream(reordered, 24000, planned) as submit:
+    for key in sorted(completed["chunks"], reverse=True):
+        chunk = completed["chunks"][key]
+        submit(chunk["chapter"], chunk["chunk"], manifest_path.parent / chunk["path"], chunk["frames"])
+assert decoded_audio(reordered) == decoded_audio(OUTPUT), "Out-of-order completion changed the audiobook"
 print(json.dumps({
     "status": "passed",
     "output": str(OUTPUT),
     "manifest": result["manifest"],
     "duration_seconds": completed["verified_duration_seconds"],
     "chapter_timing": completed["chapter_timing"],
-    "resume_reused_chunks": 1,
+    "resume_reused_chunks": reporter.reused_chunks,
 }, indent=2))
 

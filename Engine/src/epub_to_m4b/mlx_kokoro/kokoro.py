@@ -1,10 +1,11 @@
 # Adapted from mlx-audio 0.6.7 (mlx_audio/tts/models/kokoro/kokoro.py), Copyright (c) 2024 Prince Canuma,
-# MIT licence (see LICENSE in this folder). Changes for BookVoiced: removed the text pipeline, Hugging Face download and generate() helpers; BookVoiced supplies phonemes and voice styles.
+# MIT licence (see LICENSE in this folder). Changes for BookVoiced: local phonemes and styles, direct frame alignment, no download or generate() helpers.
 
 from dataclasses import dataclass
 from numbers import Number
 from typing import Dict, Optional, Union
 
+import numpy as np
 import mlx.core as mx
 import mlx.nn as nn
 
@@ -146,28 +147,16 @@ class Model(nn.Module):
         pred_dur = mx.clip(
             mx.round(duration), a_min=1, a_max=max_frames_per_phoneme
         ).astype(mx.int32)[0]
-        indices_list = []
-        for i, n in enumerate(pred_dur):
-            count = min(max(int(n), 0), max_frames_per_phoneme)
-            if count > 0:
-                indices_list.append(mx.repeat(mx.array(i), count))
-        if not indices_list:
-            silence = mx.zeros((1, 1))
-            return (
-                self.Output(audio=silence, pred_dur=pred_dur)
-                if return_output
-                else silence
-            )
-        indices = mx.concatenate(indices_list)
-        pred_aln_trg = mx.zeros((input_ids.shape[1], indices.shape[0]))
-        pred_aln_trg[indices, mx.arange(indices.shape[0])] = 1
-        pred_aln_trg = pred_aln_trg[None, :]
-        en = d.transpose(0, 2, 1) @ pred_aln_trg
+        # Durations are already bounded to 1...100. Gather the corresponding
+        # token for each frame instead of multiplying by a dense one-hot matrix.
+        tokens = np.arange(input_ids.shape[1], dtype=np.int32)
+        indices = mx.array(np.repeat(tokens, np.asarray(pred_dur)))
+        en = mx.take(d, indices, axis=1).transpose(0, 2, 1)
         F0_pred, N_pred = self.predictor.F0Ntrain(en, s)
         t_en = self.text_encoder(
             input_ids, input_lengths, text_mask
         )  # Working fine in MLX
-        asr = t_en @ pred_aln_trg
+        asr = mx.take(t_en, indices, axis=2)
 
         decoder = mx.compile(decoder) if decoder is not None else self.decoder
         audio = decoder(asr, F0_pred, N_pred, ref_s[:, :128])[0]  # Working fine in MLX

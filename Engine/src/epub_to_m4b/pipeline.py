@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import shutil
 import subprocess
+import tempfile
 import time
 import uuid
+import wave
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -215,12 +219,11 @@ def convert_book(
     _atomic_json(manifest_path, manifest)
 
     total = len(planned)
-    completed_frames: dict[int, int] = {chapter.index: 0 for chapter in book.chapters}
-    pcm_path = job_dir / "assembled.wav"
+    aac_path = job_dir / "encoding.m4a"
     metadata_path = job_dir / "chapters.ffmeta"
     cover_path: Path | None = None
     temporary_output = destination.parent / f".{destination.stem}.{key[:12]}.partial.m4b"
-    for temporary in (pcm_path.with_suffix(".wav.tmp"), metadata_path.with_suffix(".tmp"), temporary_output):
+    for temporary in (aac_path, metadata_path.with_suffix(".tmp"), temporary_output):
         temporary.unlink(missing_ok=True)
 
     def _synthesize_chunk(
@@ -263,9 +266,9 @@ def convert_book(
         }
         manifest["updated_at"] = _now()
         _atomic_json(manifest_path, manifest)
-        completed_frames[chapter.index] += frames
         completed_count += 1
         if emit_progress:
+            submit_audio(chapter.index, chunk_index, job_dir / relative_path, frames)
             reporter.emit(
                 "progress",
                 phase="synthesis",
@@ -279,111 +282,109 @@ def convert_book(
 
     try:
         pending_work: list[tuple[Chapter, int, PlannedChunk, str, str, Path, str]] = []
-        for chapter, chunk_index, chunk in planned:
-            chunk_id = f"{chapter.index:04d}-{chunk_index:05d}"
-            relative_path = f"chunks/chapter-{chapter.index:04d}/chunk-{chunk_index:05d}.wav"
-            chunk_path = job_dir / relative_path
-            text_hash = hashlib.sha256(chunk.text.encode("utf-8")).hexdigest()
-            cached = manifest["chunks"].get(chunk_id)
-            valid_cache = False
-            frames = 0
-            if cached and cached.get("text_sha256") == text_hash and chunk_path.is_file():
-                try:
-                    frames, rate = read_wav_info(chunk_path)
-                    valid_cache = (
-                        rate == engine.sample_rate
-                        and frames == cached.get("frames")
-                        and sha256_file(chunk_path) == cached.get("audio_sha256")
+        with _aac_stream(aac_path, engine.sample_rate, planned) as submit_audio:
+            for chapter, chunk_index, chunk in planned:
+                chunk_id = f"{chapter.index:04d}-{chunk_index:05d}"
+                relative_path = f"chunks/chapter-{chapter.index:04d}/chunk-{chunk_index:05d}.wav"
+                chunk_path = job_dir / relative_path
+                text_hash = hashlib.sha256(chunk.text.encode("utf-8")).hexdigest()
+                cached = manifest["chunks"].get(chunk_id)
+                valid_cache = False
+                frames = 0
+                if cached and cached.get("text_sha256") == text_hash and chunk_path.is_file():
+                    try:
+                        frames, rate = read_wav_info(chunk_path)
+                        valid_cache = (
+                            rate == engine.sample_rate
+                            and frames == cached.get("frames")
+                            and sha256_file(chunk_path) == cached.get("audio_sha256")
+                        )
+                    except Exception:
+                        valid_cache = False
+                if valid_cache:
+                    submit_audio(chapter.index, chunk_index, chunk_path, frames)
+                    completed_count += 1
+                    reporter.emit(
+                        "progress",
+                        phase="synthesis",
+                        current=completed_count,
+                        total=total,
+                        cached=True,
+                        chapter=chapter.index,
+                        chunk=chunk_index,
+                        message=f"Reusing verified chunk {completed_count:,} of {total:,} ({chapter.title})",
                     )
-                except Exception:
-                    valid_cache = False
-            if valid_cache:
-                completed_frames[chapter.index] += frames
-                completed_count += 1
+                else:
+                    pending_work.append((chapter, chunk_index, chunk, chunk_id, relative_path, chunk_path, text_hash))
+
+            # Only chunks validated before synthesis count as reused on this run.
+            reused_chunks = completed_count
+            if pending_work:
+                for parent in {item[5].parent for item in pending_work}:
+                    parent.mkdir(parents=True, exist_ok=True)
                 reporter.emit(
                     "progress",
                     phase="synthesis",
                     current=completed_count,
                     total=total,
-                    cached=True,
-                    chapter=chapter.index,
-                    chunk=chunk_index,
-                    message=f"Reusing verified chunk {completed_count:,} of {total:,} ({chapter.title})",
+                    cached=False,
+                    message=f"Narrating {completed_count:,} of {total:,} chunks…",
                 )
-            else:
-                pending_work.append((chapter, chunk_index, chunk, chunk_id, relative_path, chunk_path, text_hash))
-
-        if pending_work:
-            for parent in {item[5].parent for item in pending_work}:
-                parent.mkdir(parents=True, exist_ok=True)
-            reporter.emit(
-                "progress",
-                phase="synthesis",
-                current=completed_count,
-                total=total,
-                cached=False,
-                message=f"Narrating {completed_count:,} of {total:,} chunks…",
-            )
-            worker_count = min(requested_workers, len(pending_work)) if use_parallel else 1
-            if worker_count == 1:
-                for item in pending_work:
-                    _record_completed_chunk(_synthesize_chunk(item), emit_progress=True)
-            else:
-                work_iter = iter(pending_work)
-                executor = ThreadPoolExecutor(max_workers=worker_count)
-                in_flight: set[Future] = set()
-                try:
-                    for _ in range(worker_count):
-                        item = next(work_iter, None)
-                        if item is None:
-                            break
-                        in_flight.add(executor.submit(_synthesize_chunk, item))
-                    while in_flight:
-                        done, _ = wait(in_flight, timeout=0.25, return_when=FIRST_COMPLETED)
-                        for future in done:
-                            in_flight.discard(future)
-                            result = future.result()
-                            _record_completed_chunk(result, emit_progress=True)
-                            next_item = next(work_iter, None)
-                            if next_item is not None:
-                                in_flight.add(executor.submit(_synthesize_chunk, next_item))
-                except BaseException:
-                    if hasattr(engine, "cancel"):
-                        engine.cancel()
-                    executor.shutdown(wait=False, cancel_futures=True)
+                worker_count = min(requested_workers, len(pending_work)) if use_parallel else 1
+                if worker_count == 1:
+                    for item in pending_work:
+                        _record_completed_chunk(_synthesize_chunk(item), emit_progress=True)
+                else:
+                    work_iter = iter(pending_work)
+                    executor = ThreadPoolExecutor(max_workers=worker_count)
+                    in_flight: set[Future] = set()
                     try:
+                        for _ in range(worker_count):
+                            item = next(work_iter, None)
+                            if item is None:
+                                break
+                            in_flight.add(executor.submit(_synthesize_chunk, item))
                         while in_flight:
                             done, _ = wait(in_flight, timeout=0.25, return_when=FIRST_COMPLETED)
                             for future in done:
                                 in_flight.discard(future)
-                                if future.cancelled():
-                                    continue
-                                try:
-                                    result = future.result()
-                                except BaseException:
-                                    continue
-                                _record_completed_chunk(result, emit_progress=False)
-                        executor.shutdown(wait=True, cancel_futures=True)
+                                result = future.result()
+                                _record_completed_chunk(result, emit_progress=True)
+                                next_item = next(work_iter, None)
+                                if next_item is not None:
+                                    in_flight.add(executor.submit(_synthesize_chunk, next_item))
                     except BaseException:
+                        if hasattr(engine, "cancel"):
+                            engine.cancel()
                         executor.shutdown(wait=False, cancel_futures=True)
-                    raise
-                else:
-                    executor.shutdown(wait=True)
+                        try:
+                            while in_flight:
+                                done, _ = wait(in_flight, timeout=0.25, return_when=FIRST_COMPLETED)
+                                for future in done:
+                                    in_flight.discard(future)
+                                    if future.cancelled():
+                                        continue
+                                    try:
+                                        result = future.result()
+                                    except BaseException:
+                                        continue
+                                    _record_completed_chunk(result, emit_progress=False)
+                            executor.shutdown(wait=True, cancel_futures=True)
+                        except BaseException:
+                            executor.shutdown(wait=False, cancel_futures=True)
+                        raise
+                    else:
+                        executor.shutdown(wait=True)
 
-        pcm_tmp = pcm_path.with_suffix(".wav.tmp")
-        _assemble_pcm(planned, job_dir, pcm_tmp, engine.sample_rate, reporter)
-        os.replace(pcm_tmp, pcm_path)
-        expected_frames = sum(completed_frames.values())
-        assembled_frames, assembled_rate = read_wav_info(pcm_path)
-        if assembled_rate != engine.sample_rate or assembled_frames != expected_frames:
-            raise RuntimeError(f"Concatenated PCM verification failed: expected {expected_frames} samples, got {assembled_frames}.")
+            reporter.emit("progress", phase="assembly", message="Finishing the audio stream…")
 
         chapter_records = _chapter_timing(book, per_chapter, manifest["chunks"], engine.sample_rate)
         _write_ffmetadata(metadata_path, book, chapter_records)
         cover_path = _prepare_cover(book, job_dir)
-        _package_m4b(pcm_path, metadata_path, cover_path, temporary_output, chapter_records, assembled_frames / assembled_rate, reporter)
+        duration = chapter_records[-1]["end_seconds"]
+        _package_m4b(aac_path, metadata_path, cover_path, temporary_output, duration, reporter)
         reporter.emit("progress", phase="verification", message="Checking chapters, metadata, and the complete audio stream…")
-        probe = _probe_and_verify(temporary_output, book, chapter_records, assembled_frames / assembled_rate)
+        probe = _probe_and_verify(temporary_output, book, chapter_records, duration)
         _publish_verified(temporary_output, destination, overwrite)
         manifest["state"] = "verified"
         manifest["updated_at"] = _now()
@@ -402,7 +403,7 @@ def convert_book(
             duration_seconds=manifest["verified_duration_seconds"],
             conversion_seconds=manifest["conversion_seconds"],
             chapter_count=len(chapter_records),
-            reused_chunks=sum(1 for record in manifest["chunks"].values() if record.get("complete")),
+            reused_chunks=reused_chunks,
             message=f"Verified M4B created: {destination} ({manifest['conversion_seconds']:.1f}s conversion time)",
         )
         return {"path": str(destination), "manifest": str(manifest_path), "probe": probe, "conversion_seconds": manifest["conversion_seconds"]}
@@ -421,27 +422,69 @@ def convert_book(
         manifest["error"] = str(error)
         _atomic_json(manifest_path, manifest)
         raise
+    finally:
+        aac_path.unlink(missing_ok=True)
 
 
-def _assemble_pcm(planned, job_dir: Path, output: Path, sample_rate: int, reporter: Reporter) -> None:
-    list_path = job_dir / "concat.txt"
-    entries: list[str] = []
-    for chapter, chunk_index, _ in planned:
-        path = job_dir / "chunks" / f"chapter-{chapter.index:04d}" / f"chunk-{chunk_index:05d}.wav"
-        if not path.is_file():
-            raise RuntimeError(f"A required generated chunk is missing: {path}")
-        escaped = path.as_posix().replace("'", "'\\''")
-        entries.append(f"file '{escaped}'")
-    list_path.write_text("\n".join(entries) + "\n", encoding="utf-8")
+@contextmanager
+def _aac_stream(output: Path, sample_rate: int, planned):
+    """Feed one continuous AAC encoder in reading order, even on a partial resume."""
+    # The bundled FFmpeg accepts WAV on stdin. The total is unknown until the
+    # last chunk, so send a single empty header and read PCM until EOF.
+    header = io.BytesIO()
+    with wave.open(header, "wb") as wav:
+        wav.setparams((1, 2, sample_rate, 0, "NONE", "not compressed"))
     command = [
         _find_binary("ffmpeg"), "-hide_banner", "-nostdin", "-y", "-loglevel", "error",
-        "-f", "concat", "-safe", "0", "-i", str(list_path), "-map", "0:a:0",
-        "-ar", str(sample_rate), "-ac", "1", "-c:a", "pcm_s16le", "-f", "wav", str(output),
+        "-f", "wav", "-ignore_length", "1", "-i", "pipe:0",
+        "-c:a", "aac", "-profile:a", "aac_low", "-b:a", BITRATE, str(output),
     ]
-    reporter.emit("progress", phase="assembly", current=0, total=1, message="Joining verified speech chunks in EPUB order…")
-    _run_progress_command(command, reporter, "assembly")
-    if not output.is_file() or output.stat().st_size <= 44:
-        raise RuntimeError("FFmpeg did not create the concatenated PCM audio file.")
+    # A full stderr pipe must never block the encoder while we write stdin.
+    with tempfile.TemporaryFile() as errors:
+        process = subprocess.Popen(command, stdin=subprocess.PIPE, stderr=errors)
+        stream = process.stdin
+        assert stream is not None
+        ready = {}
+        next_index = 0
+
+        def submit(chapter: int, chunk: int, path: Path, frames: int) -> None:
+            nonlocal next_index
+            # Only freshly recorded or explicitly revalidated chunks enter here.
+            # A completed later chunk waits on disk, never in an in-memory audio queue.
+            ready[chapter, chunk] = (path, frames)
+            while next_index < len(planned):
+                section, number, _ = planned[next_index]
+                item = ready.pop((section.index, number), None)
+                if item is None:
+                    break
+                source, expected = item
+                with wave.open(str(source), "rb") as wav:
+                    if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate(), wav.getnframes()) != (1, 2, sample_rate, expected):
+                        raise RuntimeError(f"Unexpected audio format or length in {source.name}.")
+                    pcm = wav.readframes(expected)
+                if len(pcm) != expected * 2:
+                    raise RuntimeError(f"Incomplete speech audio in {source.name}.")
+                stream.write(pcm)
+                next_index += 1
+
+        try:
+            stream.write(header.getvalue())
+            yield submit
+            if next_index != len(planned):
+                raise RuntimeError("Not all speech chunks were supplied to the AAC encoder.")
+            stream.close()
+            if process.wait() != 0:
+                raise BrokenPipeError
+        except BrokenPipeError as error:
+            errors.seek(0)
+            detail = errors.read(4096).decode(errors="replace").strip()
+            raise RuntimeError(f"AAC encoding failed: {detail or 'FFmpeg closed the audio stream.'}") from error
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+            with suppress(BrokenPipeError):
+                stream.close()
 
 
 def _chapter_timing(book: Book, per_chapter: dict[int, list[tuple[int, PlannedChunk]]], chunks: dict, sample_rate: int) -> list[dict]:
@@ -539,30 +582,28 @@ def _run_progress_command(command: list[str], reporter: Reporter, phase: str, du
 
 
 def _package_m4b(
-    pcm_path: Path,
+    aac_path: Path,
     metadata_path: Path,
     cover_path: Path | None,
     output_path: Path,
-    chapters: list[dict],
     duration: float,
     reporter: Reporter,
 ) -> None:
     command = [
         _find_binary("ffmpeg"), "-hide_banner", "-nostdin", "-y", "-loglevel", "error",
         "-stats_period", "2", "-progress", "pipe:1",
-        "-i", str(pcm_path), "-f", "ffmetadata", "-i", str(metadata_path),
+        "-i", str(aac_path), "-f", "ffmetadata", "-i", str(metadata_path),
     ]
     if cover_path:
         command.extend(["-i", str(cover_path)])
     command.extend([
         "-map", "0:a:0", "-map_metadata", "1", "-map_chapters", "1",
-        "-c:a", "aac", "-profile:a", "aac_low", "-b:a", BITRATE,
-        "-movflags", "+faststart",
+        "-c:a", "copy", "-movflags", "+faststart",
     ])
     if cover_path:
         command.extend(["-map", "2:v:0", "-c:v", "copy", "-disposition:v:0", "attached_pic", "-metadata:s:v:0", "title=Cover", "-metadata:s:v:0", "comment=Cover (front)"])
     command.append(str(output_path))
-    reporter.emit("progress", phase="packaging", current=0, total=100, message="Encoding AAC and writing chapter markers…")
+    reporter.emit("progress", phase="packaging", current=0, total=100, message="Writing the audiobook and chapter markers…")
     _run_progress_command(command, reporter, "packaging", duration)
     if not output_path.is_file() or output_path.stat().st_size < 10_000:
         raise RuntimeError("FFmpeg did not create a plausible M4B file.")
