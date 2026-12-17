@@ -1,4 +1,4 @@
-# BookVoiced 1.0.0
+# BookVoiced 1.1.0
 
 **Turn books and text into audiobooks on your Mac. Free, open source and fully offline.**
 
@@ -6,18 +6,18 @@ BookVoiced turns DRM-free EPUBs, plain-text files and pasted text into chaptered
 
 ![BookVoiced preparing an audiobook](https://raw.githubusercontent.com/claessee/BookVoiced/main/docs/screenshots/review-and-narrate.png)
 
-## Highlights
+## What's new in 1.1.0
 
-- Review chapters and the full text, pick one of 28 English voices, set the pace from 0.5× to 2×, and hear a sample of your own book before converting.
-- Chaptered M4B output with the book's own cover, or a generated cover when it has none. Every audiobook is fully decoded and verified before it is saved.
-- Fast local narration on the Apple Silicon GPU through Apple MLX, with automatic CPU fallback.
-- Automatic narration: watch an inbox folder (for example in iCloud Drive) and turn new text files into audiobooks in the background.
-- Originals are never modified, overwrites need your confirmation, and interrupted jobs resume.
-- Runs from the menu bar, with notifications and an optional update check.
+- **Faster text-to-M4B conversion (~50% faster throughput on Apple Silicon)** — Compiled repeated MLX Kokoro inference calculations, removed unnecessary matrix operations, and reduced peak MLX memory usage (from 3.24 GB to 2.02 GB in controlled benchmarks).
+- **Streaming AAC encoding** — AAC encoding now runs alongside speech synthesis as verified chunks complete instead of waiting until the entire book finishes narrating, eliminating the temporary full-book WAV file while keeping individual recovery chunks.
+- **Faster startup and large-book loading** — Shared the voice-catalog request across workers, deferred loading speech dependencies until needed, and fixed quadratic scanning when reading large converter responses.
+- **Faster watched-folder processing** — Batched queue-history writes and indexed duplicate detection while preserving existing history files and recovery behavior.
+- **Accurate resume reporting** — Fixed the completion event's reused-chunk count so fresh, partial, and fully resumed conversions report the exact number of verified reused chunks.
+- **Unchanged audio and compatibility** — The full-precision Kokoro v1.0 model, voices, pronunciation, chunk boundaries, playback speed, chapter timing, and AAC bitrate are unchanged.
 
 ## Install
 
-1. Download **BookVoiced-1.0.0-arm64.dmg** below.
+1. Download **BookVoiced-1.1.0-arm64.dmg** below.
 2. Open it and drag **BookVoiced** to **Applications**.
 3. Open BookVoiced from Applications.
 
@@ -29,20 +29,12 @@ BookVoiced is free software under the **GNU Affero General Public License v3.0 o
 
 The complete corresponding source for this exact release is attached below and is free to download:
 
-- [BookVoiced-source.tar.gz](https://github.com/claessee/BookVoiced/releases/download/v1.0.0/BookVoiced-source.tar.gz): the app, the narration engine (`Engine/`), build scripts, tests and documentation.
-- [BookVoiced-dependency-sources.tar.gz](https://github.com/claessee/BookVoiced/releases/download/v1.0.0/BookVoiced-dependency-sources.tar.gz): third-party dependency sources, build scripts and notices.
-- [SOURCE-MANIFEST.json](https://github.com/claessee/BookVoiced/releases/download/v1.0.0/SOURCE-MANIFEST.json) and [SHA256SUMS](https://github.com/claessee/BookVoiced/releases/download/v1.0.0/SHA256SUMS) to verify the downloads.
+- [BookVoiced-source.tar.gz](https://github.com/claessee/BookVoiced/releases/download/v1.1.0/BookVoiced-source.tar.gz): the app, the narration engine (`Engine/`), build scripts, tests and documentation.
+- [BookVoiced-dependency-sources.tar.gz](https://github.com/claessee/BookVoiced/releases/download/v1.1.0/BookVoiced-dependency-sources.tar.gz): third-party dependency sources, build scripts and notices.
+- [SOURCE-MANIFEST.json](https://github.com/claessee/BookVoiced/releases/download/v1.1.0/SOURCE-MANIFEST.json) and [SHA256SUMS](https://github.com/claessee/BookVoiced/releases/download/v1.1.0/SHA256SUMS) to verify the downloads.
 
 GitHub's automatic "Source code" archives do not contain the collected dependency sources or the model weights; use the archives above.
 
-This release is built from commit `2e61ae1` (tree `eea98946e09f59cb810d98407445fe8cfe463be4`). `SOURCE-MANIFEST.json` records `5144602`, the pre-publication ID of the same commit, which has identical contents.
-
 ## Checksums (SHA-256)
 
-```
-801e427cf7de6346b55735c5621bbf5b10913e9030f1f3d7e7469e01a7ba46da  BookVoiced-1.0.0-arm64.dmg
-fe222157ddbc36add6122a97533f821486d353fa20a5958897e6f8946832f95e  BookVoiced-source.tar.gz
-c500e70792fd2f9e2a2c50b77ead2810a5fb0acaf497af3eafad89724648b06a  BookVoiced-dependency-sources.tar.gz
-13a1d6d87c817a6d27992a27b6a33ad1f74f524a907701addca4c5d9a298ba4e  SOURCE-MANIFEST.json
-1ffb4b3a5950efb392aa8e8be4958a5324f10dc3b42dada053005ad8aabc1d25  INSTALL.md
-```
+See the attached `SHA256SUMS` file for exact SHA-256 checksums of all release assets.

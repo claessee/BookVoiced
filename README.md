@@ -40,7 +40,7 @@ BookVoiced turns DRM-free EPUBs, plain-text files and pasted text into real audi
 
 ## Install
 
-1. Download `BookVoiced-1.0.0-arm64.dmg` from the [latest release](https://github.com/claessee/BookVoiced/releases/latest).
+1. Download `BookVoiced-1.1.0-arm64.dmg` from the [latest release](https://github.com/claessee/BookVoiced/releases/latest).
 2. Open it and drag **BookVoiced** to **Applications**.
 3. Open BookVoiced. Its book icon appears in the menu bar and the workspace opens.
 4. Choose an EPUB or text file, or paste text, then pick a voice and create your audiobook.
