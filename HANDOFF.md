@@ -2,70 +2,69 @@
 
 ## Current status
 
-Released 1.0.0 is tag `v1.0.0` at `2e61ae1` (pre-publication ID `5144602`, identical tree `eea98946`): Apple Silicon, macOS 15.6+, version 1.0.0 (build 1).
+Released 1.1.0 is tag `v1.1.0` at `3966b3a` (Apple Silicon, macOS 15.6+, version 1.1.0, build 2). Prior release `v1.0.0` remains at `2e61ae1`.
 Original app, narration engine (`Engine/`) and integration code are licensed
 under AGPL-3.0-or-later (approved 29 October 2026). Narration runs locally via
 Apple MLX 0.32.4 (macOS 15 build) with full-precision Kokoro v1.0 weights
 (`Engine/models/`, local and git-ignored) on the Metal GPU with MLX CPU
 fallback; ONNX Runtime and `kokoro-onnx` are removed.
 
-### Verified release candidate — 30 November 2026
+### Verified release candidate — 17 December 2026
 
-Candidate: `dist/BookVoiced-20261130-102842-prepare.QcRBjs/` built from clean
-commit `5144602e62b55e83c11b0b60c49f29c4ab94f8aa`.
+Candidate: `dist/BookVoiced-20261217-170824-prepare.SF20E8/` built from clean
+commit `3966b3a` (includes `e212431` startup/folder/inspection speedups and
+`d0b74e1` MLX compilation, streaming AAC encoding and verified reused-chunk
+reporting).
 
 - **Signing and Apple notarization:** Developer ID signed
   (`Developer ID Application: Claes Parflo (7GX5QZJHW2)`), hardened runtime,
   secure timestamps, strict nested signatures and sandbox entitlements verified.
-  App submission (`04564354-ad8b-44c3-9828-71d1a0820c60`) and DMG submission
-  (`22ef1cea-b6d7-4203-b368-aea45ea0c4e4`) both returned `Accepted` with
+  App submission (`fe22fe9a-450f-4fe1-b43a-2d924b5a1cff`) and DMG submission
+  (`963382cf-e21e-47cf-88d7-f84673904eff`) both returned `Accepted` with
   `"issues": null`. Both app and DMG are stapled and validated; Gatekeeper
   (`spctl`) accepted the app, the DMG and the app inside the mounted DMG.
-- **Final notarized DMG:** `BookVoiced-arm64-notarized-notarize.UDmpcK.dmg`
-  (412 MB; SHA-256 `801e427cf7de6346b55735c5621bbf5b10913e9030f1f3d7e7469e01a7ba46da`).
+- **Final notarized DMG:** `BookVoiced-1.1.0-arm64.dmg`
+  (409 MB; SHA-256 `4f9b192a1b303308e7871222ea27ac84842f4274eb2c0c155ea51cee47aed189`).
 - **Matching source assets:** `BookVoiced-source.tar.gz` (1.4 MB, includes
-  `Engine/` and vendored `LICENSE` files; credential/media scan clean),
-  `BookVoiced-dependency-sources.tar.gz` (173 MB, includes `librosa-LICENSE.txt`
-  and all dependency notices/sources), `SOURCE-MANIFEST.json`, `INSTALL.md` and
-  `SHA256SUMS`.
-- **Automated and production sandbox checks (30 November 2026, M4 Pro, macOS 27.2.1):**
-  frozen-source match, text-input adapter (3/3), bundle portability, strict
-  distribution sandbox entitlements, production sandbox harness
-  (`scripts/verify-sandbox.sh`, all checks passed), artwork sandbox harness
-  (`Verification/Artwork/run-sandbox-check.sh`, all checks passed), and native
-  Xcode test suite (28 executed, 1 expected skip, 0 failures).
-- **Second-Mac owner acceptance (30 November 2026, M1 Mac mini):** Claes tested
-  the notarized DMG on his M1 Mac mini and confirmed everything worked as
-  expected, including manual narration (23-minute book converted in ~2 minutes,
-  ~10× real time including overhead) and watched-folder monitoring.
+  `Engine/` and vendored licences; sensitive-file scan clean),
+  `BookVoiced-dependency-sources.tar.gz` (173 MB, all dependency notices/sources),
+  `SOURCE-MANIFEST.json`, `INSTALL.md` and `SHA256SUMS`.
+- **Automated and production sandbox checks (M4 Pro, macOS 27.2.1):**
+  frozen-source match, bundle portability, strict distribution signatures and
+  sandbox entitlements, and production sandbox harness
+  (`scripts/verify-sandbox.sh`, all checks passed on the exact notarized app).
+  Prior to the version-bump-only commit `3966b3a`, commit `d0b74e1` passed the
+  native Xcode test suite (30 passed, 1 expected skip), text-input checks,
+  GPU/CPU fallback and resume checks, artwork harness, and local owner
+  acceptance.
 
-Remaining unexercised matrix items (recorded for completeness, not blocking
-owner publication): macOS 15.6 minimum OS test, 8 GB Mac test, and listening to
-a full CPU-fallback book.
+Remaining unexercised matrix items for 1.1.0 (recorded for completeness, not
+blocking owner publication): second-Mac quarantine download test, macOS 15.6
+minimum OS test, 8 GB Mac test, and listening to a full CPU-fallback book.
 
-### Public release — 30 November 2026
+### Public release — 17 December 2026
 
 - `claessee/BookVoiced` is public with GitHub Release
-  [v1.0.0](https://github.com/claessee/BookVoiced/releases/tag/v1.0.0)
-  (numeric, non-prerelease, latest) holding `BookVoiced-1.0.0-arm64.dmg`
-  (the notarized DMG above, renamed), both source archives,
-  `SOURCE-MANIFEST.json`, `INSTALL.md` and a five-file `SHA256SUMS`.
-  Unauthenticated downloads returned 200, the downloaded DMG matched
-  `801e427c…`, and `api.github.com/…/releases/latest` returned `v1.0.0`.
-- Before publication, commit metadata was rewritten from Claes's private
-  address to `claes@klarhetstudio.com` (trees unchanged). Never commit with the
+  [v1.1.0](https://github.com/claessee/BookVoiced/releases/tag/v1.1.0)
+  (numeric, non-prerelease, latest) holding `BookVoiced-1.1.0-arm64.dmg`,
+  both source archives, `SOURCE-MANIFEST.json`, `INSTALL.md` and `SHA256SUMS`.
+  All 6 unauthenticated download URLs returned 200 and
+  `api.github.com/repos/claessee/BookVoiced/releases/latest` returned `v1.1.0`.
+- Commit metadata uses `claes@klarhetstudio.com`. Never commit with Claes's
   private address; this repository's `user.email` is set accordingly. The
-  original private repository was renamed `claessee/BookVoiced-private-history`
-  (still private) so old commit IDs cannot be viewed publicly; a local bundle is
-  in `dist/backup-main-before-email-rewrite-20261130.bundle`.
-- klarhetstudio.com/apps/bookvoiced is live (30 November 2026) with the
-  download button, v1.0.0 source and dependency-source links, SHA256SUMS,
-  GitHub and AGPL notice; every linked URL returned 200.
+  original private repository remains at `claessee/BookVoiced-private-history`
+  (private), with a local bundle in `dist/backup-main-before-email-rewrite-20261130.bundle`.
+- `klarhetstudio.com/apps/bookvoiced` is live (still pointing to v1.0.0 as of
+  30 November 2026 until updated to v1.1.0).
 
 ## Next actions
 
-1. When Claes chooses, delete `claessee/BookVoiced-private-history`.
-2. Optional: fix the "1 files" count wording in the Automatic narration queue
+1. Update `klarhetstudio.com/apps/bookvoiced` download, source, dependency-source,
+   and `SHA256SUMS` links to `v1.1.0`.
+2. Replace the local running ad-hoc build in `/Applications/BookVoiced.app` with
+   the notarized `BookVoiced-1.1.0-arm64.dmg` (or via the in-app update check).
+3. When Claes chooses, delete `claessee/BookVoiced-private-history`.
+4. Optional: fix the "1 files" count wording in the Automatic narration queue
    header.
 
 ## Task references

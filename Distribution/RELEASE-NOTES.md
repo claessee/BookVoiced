@@ -35,6 +35,14 @@ The complete corresponding source for this exact release is attached below and i
 
 GitHub's automatic "Source code" archives do not contain the collected dependency sources or the model weights; use the archives above.
 
+This release is built from commit `3966b3a`.
+
 ## Checksums (SHA-256)
 
-See the attached `SHA256SUMS` file for exact SHA-256 checksums of all release assets.
+```
+4f9b192a1b303308e7871222ea27ac84842f4274eb2c0c155ea51cee47aed189  BookVoiced-1.1.0-arm64.dmg
+2718e21301eba856d753b862857b7f2761f48da24f07fe5e99c83ddbe8a61f15  BookVoiced-source.tar.gz
+f5c891a5b7170945961925fd66021bcdad9ab0f427f1c0e74cff63e78d1ef3a8  BookVoiced-dependency-sources.tar.gz
+9f0720a1e518b073ab4f12cdfc1e7b39929ff1c9e9bd51b4794836f6984b81ef  SOURCE-MANIFEST.json
+1ffb4b3a5950efb392aa8e8be4958a5324f10dc3b42dada053005ad8aabc1d25  INSTALL.md
+```
