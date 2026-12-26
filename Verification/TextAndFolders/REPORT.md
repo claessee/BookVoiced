@@ -6,7 +6,7 @@ Date: 2026-10-24
 
 - Manual EPUB and `.txt` import, native Open With handling, and a titled paste/type editor.
 - UTF-8 and BOM-marked UTF-16 input, preserving Unicode and paragraphs. Text files produce one chapter named from the filename.
-- The canonical converter in `/Users/macmini2/Scripts/epub-to-m4b` now accepts text using its existing speech, recovery, packaging, and full-decode verification pipeline.
+- The canonical converter (formerly external `epub-to-m4b`, now in `Engine/`) now accepts text using its existing speech, recovery, packaging, and full-decode verification pipeline.
 - A serial automatic queue with immutable input snapshots, stable-file checks, iCloud download/conflict handling, persistent source-version identities, and saved voice/pace settings.
 - Automatic output collision numbering and no implicit replacement. Failed publication keeps verified audio and retries saving without synthesis.
 - A menu-bar app with no Dock icon. The first launch opens setup; later launches stay in the background. Window closing preserves the process. Reopening and document events explicitly show the workspace.
@@ -38,11 +38,11 @@ Date: 2026-10-24
 
 ## Active configuration
 
-- Inbox: `/Users/macmini2/Library/Mobile Documents/com~apple~CloudDocs/BookVoiced/Inbox`
-- Audio: `/Users/macmini2/Library/Mobile Documents/com~apple~CloudDocs/BookVoiced/Audio`
+- Inbox: `~/Library/Mobile Documents/com~apple~CloudDocs/BookVoiced/Inbox`
+- Audio: `~/Library/Mobile Documents/com~apple~CloudDocs/BookVoiced/Audio`
 - Voice: George (`bm_george`), 1.0×.
 - Monitoring enabled; launch at login enabled.
-- Running app: `/Users/macmini2/Scripts/Codex-files/BookVoiced/build/DerivedData/Build/Products/Release/BookVoiced.app`.
+- Running app: `build/DerivedData/Build/Products/Release/BookVoiced.app`.
 
 ## Evidence limits
 

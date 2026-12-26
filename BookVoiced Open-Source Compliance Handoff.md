@@ -5,7 +5,8 @@
 - **Requirements:** Apple Silicon Mac, macOS 15.6 or later. No Python/Homebrew or account required.
 - **Licence:** Original app, narration engine (`Engine/`), and integration code are licensed under **AGPL-3.0-or-later**. Bundles AGPL-3.0 (EbookLib), GPL-3.0 (phonemizer, eSpeak NG), LGPL-2.1 (FFmpeg 8.0.1, libsndfile 1.2.2, GNU libiconv 1.18 in lxml), MIT (Apple MLX, mlx-audio, kokoro-onnx), ISC (librosa trim), and Apache-2.0 (Kokoro-82M v1.0 MLX weights + voices).
 - **Verified candidate directory (already Developer ID signed, Apple notarized, stapled, Gatekeeper-accepted, and M1 Mac mini tested):**
-  `/Users/macmini2/Scripts/Codex-files/BookVoiced/dist/BookVoiced-20261130-102842-prepare.QcRBjs/`
+  `dist/BookVoiced-20261130-102842-prepare.QcRBjs/`
+  (local `v1.0.0` build copies removed 26 December 2026; the published files are hosted on GitHub Release `v1.0.0`.)
 - **Matched Git commit:** `5144602e62b55e83c11b0b60c49f29c4ab94f8aa` (commit `HANDOFF.md` update if desired before tagging, or tag `5144602e62b55e83c11b0b60c49f29c4ab94f8aa`).
 
 ## 2. Exact files to publish TOGETHER on GitHub Release `v1.0.0`
