@@ -11,7 +11,10 @@ fallback; ONNX Runtime and `kokoro-onnx` are removed.
 
 ### Verified release candidate — 17 December 2026
 
-Candidate: `dist/BookVoiced-20261217-170824-prepare.SF20E8/` built from clean
+Release files: `dist/release-v1.1.0/`. The candidate folder
+`dist/BookVoiced-20261217-170824-prepare.SF20E8/` now keeps only its logs and
+small manifests (duplicate app, DMGs and source archives removed 26 December
+2026). Built from clean
 commit `3966b3a` (includes `e212431` startup/folder/inspection speedups and
 `d0b74e1` MLX compilation, streaming AAC encoding and verified reused-chunk
 reporting).
